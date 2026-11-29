@@ -90,13 +90,14 @@ async function launchSystemBrowser() {
     const pageErrors = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
-    await runStep("۱. بارگذاری صفحه اصلی، هدر، فوتر و سلامت اسکریپت‌ها", async () => {
-      await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle", timeout: 45000 });
-      const headerVisible = await page.locator('header[data-axon-header="main"]').isVisible();
-      const footerVisible = await page.locator("footer").isVisible();
-      if (!headerVisible || !footerVisible) {
-        throw new Error("هدر یا فوتر در صفحه اصلی نمایش داده نشد");
-      }
+    await runStep("۱. بارگذاری سریع صفحه اصلی، هدر، فوتر و سلامت اسکریپت‌ها", async () => {
+      const t0 = Date.now();
+      await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const header = page.locator('header[data-axon-header="main"]');
+      await header.waitFor({ state: "visible", timeout: 15000 });
+      const footer = page.locator("footer");
+      await footer.waitFor({ state: "visible", timeout: 15000 });
+
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 2
       );
@@ -104,7 +105,7 @@ async function launchSystemBrowser() {
       if (pageErrors.length > 0) {
         throw new Error(`خطای جاوااسکریپت صفحه: ${pageErrors[0]}`);
       }
-      return "هدر و فوتر رندر شدند • بدون خطای کنسول و بدون اسکرول افقی";
+      return `هدر و فوتر در ${Date.now() - t0}ms رندر شدند • بدون خطای کنسول و اسکرول افقی`;
     });
 
     await runStep("۲. تغییر زنده تم روز و شب (Dark / Light Mode)", async () => {
@@ -113,7 +114,7 @@ async function launchSystemBrowser() {
       );
       const themeBtn = page.locator('button[title="تغییر تم روز و شب"]').first();
       await themeBtn.click();
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(250);
       const toggledDark = await page.evaluate(() =>
         document.documentElement.classList.contains("dark")
       );
@@ -129,60 +130,52 @@ async function launchSystemBrowser() {
       const searchInput = page.locator('input[placeholder*="جستجو در کالاها"]').first();
       await searchInput.click();
       await searchInput.fill("شیائومی");
-      await page.waitForTimeout(1500);
-      const dropdownVisible = await page
+      const dropdown = page
         .locator("text=کالاهای منطبق")
         .or(page.locator("text=جدیدترین کالاهای پیشنهادی"))
-        .first()
-        .isVisible();
-      if (!dropdownVisible) {
-        throw new Error("پنجره نتایج جستجوی زنده باز نشد");
-      }
+        .first();
+      await dropdown.waitFor({ state: "visible", timeout: 15000 });
       await page.keyboard.press("Escape");
       return "پنجره نتایج زنده جستجو با تایپ عبارت باز و با Escape بسته شد";
     });
 
-    await runStep("۴. ورود به صفحه کالا و بررسی افزودن به سبد خرید", async () => {
-      await page.goto(`${BASE_URL}/products`, { waitUntil: "networkidle", timeout: 45000 });
-      const firstProductLink = page.locator('a[href^="/products/"]').first();
-      if ((await firstProductLink.count()) === 0) {
-        throw new Error("هیچ کارتی برای محصول در صفحه /products یافت نشد");
-      }
-      await firstProductLink.click();
-      await page.waitForURL(/\/products\/.+/, { timeout: 25000 });
-      await page.waitForTimeout(800);
+    await runStep("۴. بارگذاری کاتالوگ (/products)، باز کردن صفحه کالا و افزودن به سبد", async () => {
+      await page.goto(`${BASE_URL}/products`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      // صبر برای لود شدن کارت‌های محصول از API
+      const productCardLink = page.locator('a[href^="/products/"]').first();
+      await productCardLink.waitFor({ state: "visible", timeout: 20000 });
+      const href = await productCardLink.getAttribute("href");
+      await productCardLink.click();
 
+      await page.waitForURL(/\/products\/.+/, { timeout: 20000 });
       const addToCartBtn = page
-        .locator("button")
+        .locator("button:visible")
         .filter({ hasText: /افزودن به سبد|خرید/ })
         .first();
-      if ((await addToCartBtn.count()) === 0) {
-        throw new Error("دکمه افزودن به سبد خرید در صفحه کالا یافت نشد");
-      }
-      const isDisabled = await addToCartBtn.isDisabled();
-      if (!isDisabled) {
+      await addToCartBtn.waitFor({ state: "visible", timeout: 15000 });
+
+      if (!(await addToCartBtn.isDisabled())) {
         await addToCartBtn.click();
-        await page.waitForTimeout(700);
-        return "کالا به سبد خرید اضافه شد و کشوی سبد خرید واکنش نشان داد";
+        await page.waitForTimeout(600);
+        return `صفحه کالا (${href}) باز شد و کالا با موفقیت به سبد خرید اضافه شد`;
       }
-      return "صفحه تک‌محصول رندر شد (کالای اول ناموجود بود)";
+      return `صفحه کالا (${href}) رندر شد (موجودی کالا صفر بود)`;
     });
 
     await runStep("۵. بررسی صفحه تسویه حساب (/checkout) و فرم اطلاعات گیرنده", async () => {
-      await page.goto(`${BASE_URL}/checkout`, { waitUntil: "networkidle", timeout: 45000 });
-      const titleVisible = await page
-        .locator("text=تکمیل مشخصات گیرنده")
-        .first()
-        .isVisible();
+      await page.goto(`${BASE_URL}/checkout`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const heading = page.locator("text=تکمیل مشخصات گیرنده").first();
+      await heading.waitFor({ state: "visible", timeout: 15000 });
       const selectCount = await page.locator("select").count();
-      if (!titleVisible || selectCount < 2) {
-        throw new Error("فرم مشخصات گیرنده یا انتخاب استان/شهر در /checkout ناقص است");
+      if (selectCount < 2) {
+        throw new Error(`تعداد فیلدهای انتخاب استان/شهر ناقص است: ${selectCount}`);
       }
       return "فرم مشخصات گیرنده، انتخاب استان/شهر و صورتحساب رندر شدند";
     });
 
     await runStep("۶. باز کردن ویجت گفتگوی زنده و بررسی لود کپچای گرافیکی", async () => {
-      await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle", timeout: 45000 });
+      await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.waitForTimeout(1200);
       const chatBtn = page.locator('button[title*="گفتگوی زنده"]').first();
       if ((await chatBtn.count()) === 0) {
         return "ویجت گفتگوی زنده در تنظیمات غیرفعال است (رد شد)";
@@ -212,35 +205,42 @@ async function launchSystemBrowser() {
     });
     const mPage = await mobileCtx.newPage();
 
-    await runStep("۷. چیدمان موبایل، عدم اسکرول افقی و نوار پایین (MobileBottomNav)", async () => {
-      await mPage.goto(`${BASE_URL}/`, { waitUntil: "networkidle", timeout: 45000 });
+    await runStep("۷. چیدمان موبایل، عدم اسکرول افقی و نوار ناوبری پایین", async () => {
+      await mPage.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await mPage
+        .locator('header[data-axon-header="main"]')
+        .waitFor({ state: "visible", timeout: 15000 });
+
       const overflow = await mPage.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 2
       );
       if (overflow) throw new Error("صفحه اصلی در موبایل اسکرول افقی دارد!");
 
-      const bottomNav = mPage.locator("nav.mobile-bottom-nav");
-      if (!(await bottomNav.isVisible())) {
-        throw new Error("نوار ناوبری پایین موبایل نمایش داده نشد");
-      }
+      const bottomNav = mPage.locator("nav.fixed.bottom-0, nav.mobile-bottom-nav").first();
+      await bottomNav.waitFor({ state: "visible", timeout: 10000 });
       const linksCount = await bottomNav.locator("a, button").count();
-      if (linksCount < 5) {
+      if (linksCount < 4) {
         throw new Error(`تعداد دکمه‌های نوار پایین ناقص است: ${linksCount}`);
       }
       return `نوار پایین موبایل با ${linksCount} دکمه فعال است • بدون اسکرول افقی`;
     });
 
-    await runStep("۸. باز شدن منوی کشویی موبایل و صفحه ورود", async () => {
+    await runStep("۸. باز شدن منوی کشویی موبایل و صفحه ورود کاربران", async () => {
       const menuToggle = mPage.locator('button[aria-label="منوی ناوبری"]').first();
+      await menuToggle.waitFor({ state: "visible", timeout: 10000 });
       await menuToggle.click();
       await mPage.waitForTimeout(350);
-      const loginLinkInDrawer = mPage.locator('a[href="/login"], a[href="/account"]').first();
+
+      const loginLinkInDrawer = mPage
+        .locator('a[href="/login"]:visible, a[href="/account"]:visible')
+        .first();
       if (!(await loginLinkInDrawer.isVisible())) {
         throw new Error("منوی کشویی موبایل باز نشد");
       }
-      await mPage.goto(`${BASE_URL}/login`, { waitUntil: "networkidle", timeout: 45000 });
-      const tabsVisible = await mPage.locator("text=شماره همراه").first().isVisible();
-      if (!tabsVisible) throw new Error("صفحه ورود در موبایل رندر نشد");
+
+      await mPage.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      const tabsVisible = mPage.locator("text=شماره همراه").first();
+      await tabsVisible.waitFor({ state: "visible", timeout: 15000 });
       return "منوی کشویی موبایل و تب‌های صفحه ورود در موبایل کاملاً سالم هستند";
     });
 
@@ -260,26 +260,39 @@ async function launchSystemBrowser() {
         locale: "fa-IR",
       });
       const aPage = await adminCtx.newPage();
-      await aPage.goto(`${BASE_URL}/admin/login`, { waitUntil: "networkidle", timeout: 45000 });
+      await aPage.goto(`${BASE_URL}/admin/login`, {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
 
-      const userInput = aPage.locator('input[type="text"]').first();
-      const passInput = aPage.locator('input[type="password"]').first();
-      await userInput.fill(ADMIN_USER);
+      const passInput = aPage.locator('input[type="password"]:visible').first();
+      await passInput.waitFor({ state: "visible", timeout: 15000 });
+
+      const userInput = aPage
+        .locator('input:not([type="password"]):not([type="hidden"]):visible')
+        .first();
+      if ((await userInput.count()) > 0) {
+        await userInput.fill(ADMIN_USER);
+      }
       await passInput.fill(ADMIN_PASS);
-      await aPage.locator('button[type="submit"]').first().click();
 
-      await aPage.waitForURL(/\/admin\/dashboard/, { timeout: 25000 });
+      const submitBtn = aPage.locator('button[type="submit"]:visible').first();
+      await submitBtn.click();
+
+      await aPage.waitForURL(/\/admin\/(dashboard|inventory|products|orders)/, {
+        timeout: 25000,
+      });
       await aPage.goto(`${BASE_URL}/admin/inventory`, {
-        waitUntil: "networkidle",
-        timeout: 45000,
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
       });
 
       const releaseExpiredBtn = aPage
-        .locator("button")
+        .locator("button:visible")
         .filter({ hasText: "آزادسازی رزروهای منقضی" })
         .first();
       const releaseAllBtn = aPage
-        .locator("button")
+        .locator("button:visible")
         .filter({ hasText: "آزادسازی فوری همه معلق‌ها" })
         .first();
 

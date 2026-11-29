@@ -21,6 +21,22 @@ const PERSIAN_STATUS_LABELS: Record<string, string> = {
   cancelled: "لغو شده",
 };
 
+function sanitizeOrderItemsForList(items: any): any[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((it: any) => {
+    if (!it || typeof it !== "object") return it;
+    const rawImg = String(it.image || it.image_url || "");
+    const safeImg =
+      rawImg.startsWith("data:") || rawImg.length > 1000
+        ? "/placeholder.png"
+        : rawImg;
+    return {
+      ...it,
+      ...(safeImg ? { image: safeImg } : {}),
+    };
+  });
+}
+
 function extractWalletDeductionFromAddress(addressStr: string): number {
   const match = String(addressStr || "").match(
     /\[کسر از کیف پول:\s*([\d,۰-۹]+)\s*تومان\]/
@@ -162,15 +178,24 @@ export async function GET(req: NextRequest) {
     const { data: orders, error } = await supabaseAdmin
       .from("orders")
       .select("*")
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(300);
 
     if (error) {
-      return NextResponse.json({ success: true, orders: [], data: [] });
+      return NextResponse.json({ success: true, orders: [] });
     }
 
-    return NextResponse.json({ success: true, orders: orders || [], data: orders || [] });
+    const sanitizedOrders = (orders || []).map((o: any) => ({
+      ...o,
+      items: sanitizeOrderItemsForList(o.items),
+    }));
+
+    return NextResponse.json(
+      { success: true, orders: sanitizedOrders },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch {
-    return NextResponse.json({ success: false, orders: [], data: [] });
+    return NextResponse.json({ success: false, orders: [] });
   }
 }
 
@@ -231,7 +256,6 @@ export async function PATCH(req: NextRequest) {
 
     const orderLabel = existingOrder?.order_number || existingOrder?.id || String(id);
 
-    // عودت وجه به کیف پول در صورت لغو سفارش توسط مدیر (چه پرداخت کامل و چه پرداخت جزئی کیف پول)
     if (
       resolvedStatus === "cancelled" &&
       existingOrder &&

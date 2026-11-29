@@ -17,78 +17,60 @@ export interface BackupHistoryEntry {
   counts: Record<string, number>;
 }
 
-export async function buildFullSiteSnapshot() {
-  const [
-    productsRes,
-    categoriesRes,
-    ordersRes,
-    customersRes,
-    registeredUsersRes,
-    walletsRes,
-    couponsRes,
-    bannersRes,
-    postsRes,
-    newsRes,
-    pagesRes,
-    siteInfoRes,
-    stylesRes,
-    messagesRes,
-    contactMessagesRes,
-    inventoryLogsRes,
-    reviewsRes,
-    productReviewsRes,
-  ] = await Promise.all([
-    supabaseAdmin.from("products").select("*").limit(50000),
-    supabaseAdmin.from("categories").select("*").limit(50000),
-    supabaseAdmin.from("orders").select("*").limit(50000),
-    supabaseAdmin.from("crm_customers").select("*").limit(50000),
-    supabaseAdmin.from("customers").select("*").limit(50000),
-    supabaseAdmin.from("customer_wallets").select("*").limit(50000),
-    supabaseAdmin.from("coupons").select("*").limit(50000),
-    supabaseAdmin.from("banners").select("*").limit(50000),
-    supabaseAdmin.from("posts").select("*").limit(50000),
-    supabaseAdmin.from("tech_news").select("*").limit(50000),
-    supabaseAdmin.from("modular_pages").select("*").limit(50000),
-    supabaseAdmin.from("site_info").select("*").limit(50000),
-    supabaseAdmin.from("site_styles").select("*").limit(50000),
-    supabaseAdmin.from("messages").select("*").limit(50000),
-    supabaseAdmin.from("contact_messages").select("*").limit(50000),
-    supabaseAdmin.from("inventory_logs").select("*").limit(50000),
-    supabaseAdmin.from("reviews").select("*").limit(50000),
-    supabaseAdmin.from("product_reviews").select("*").limit(50000),
-  ]);
+const SNAPSHOT_TABLES = [
+  "products",
+  "categories",
+  "orders",
+  "crm_customers",
+  "customers",
+  "customer_wallets",
+  "coupons",
+  "banners",
+  "posts",
+  "tech_news",
+  "modular_pages",
+  "site_info",
+  "site_styles",
+  "messages",
+  "contact_messages",
+  "inventory_logs",
+  "reviews",
+  "product_reviews",
+];
 
-  const mergedReviewsCount =
-    (reviewsRes.data?.length || 0) + (productReviewsRes.data?.length || 0);
-
-  const tables: Record<string, any[]> = {
-    products: productsRes.data || [],
-    categories: categoriesRes.data || [],
-    orders: ordersRes.data || [],
-    crm_customers: customersRes.data || [],
-    customers: registeredUsersRes.data || [],
-    customer_wallets: walletsRes.data || [],
-    coupons: couponsRes.data || [],
-    banners: bannersRes.data || [],
-    posts: postsRes.data || [],
-    tech_news: newsRes.data || [],
-    modular_pages: pagesRes.data || [],
-    site_info: siteInfoRes.data || [],
-    site_styles: stylesRes.data || [],
-    messages: messagesRes.data || [],
-    contact_messages: contactMessagesRes.data || [],
-    inventory_logs: inventoryLogsRes.data || [],
-    reviews: reviewsRes.data || [],
-    product_reviews: productReviewsRes.data || [],
-  };
-
+export async function buildFullSiteSnapshot(countsOnly = false) {
+  const tables: Record<string, any[]> = {};
   const counts: Record<string, number> = {};
   let totalRecords = 0;
-  Object.keys(tables).forEach((k) => {
-    counts[k] = tables[k].length;
-    totalRecords += tables[k].length;
-  });
-  counts.all_reviews = mergedReviewsCount;
+
+  for (let i = 0; i < SNAPSHOT_TABLES.length; i += 6) {
+    const batch = SNAPSHOT_TABLES.slice(i, i + 6);
+    const batchResults = await Promise.all(
+      batch.map(async (tbl) => {
+        try {
+          if (countsOnly) {
+            const { count } = await supabaseAdmin
+              .from(tbl)
+              .select("id", { count: "exact", head: true });
+            return { tbl, rows: [], count: Number(count || 0) };
+          }
+          const { data } = await supabaseAdmin.from(tbl).select("*").limit(5000);
+          const rows = Array.isArray(data) ? data : [];
+          return { tbl, rows, count: rows.length };
+        } catch {
+          return { tbl, rows: [], count: 0 };
+        }
+      })
+    );
+    for (const item of batchResults) {
+      tables[item.tbl] = item.rows;
+      counts[item.tbl] = item.count;
+      totalRecords += item.count;
+    }
+  }
+
+  counts.all_reviews =
+    (counts.reviews || 0) + (counts.product_reviews || 0);
 
   return {
     version: "AXON_CORE_FULL_SNAPSHOT_2026",
@@ -109,8 +91,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const summaryOnly = req.nextUrl.searchParams.get("summary") === "1";
+
     const [snapshot, siteRow] = await Promise.all([
-      buildFullSiteSnapshot(),
+      buildFullSiteSnapshot(summaryOnly),
       getMasterSiteInfoRow(),
     ]);
 
@@ -165,10 +149,16 @@ export async function GET(req: NextRequest) {
         lastBackup: history[0]?.createdAt || new Date().toISOString(),
         todayKey,
         history: history.slice(0, 30),
-        backup: {
-          ...snapshot,
-          backupNumber: latestBackupNumber,
-        },
+        counts: snapshot.counts,
+        totalRecords: snapshot.totalRecords,
+        ...(summaryOnly
+          ? {}
+          : {
+              backup: {
+                ...snapshot,
+                backupNumber: latestBackupNumber,
+              },
+            }),
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
@@ -205,7 +195,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === "create_numbered_backup") {
       const [snapshot, siteRow] = await Promise.all([
-        buildFullSiteSnapshot(),
+        buildFullSiteSnapshot(false),
         getMasterSiteInfoRow(),
       ]);
 

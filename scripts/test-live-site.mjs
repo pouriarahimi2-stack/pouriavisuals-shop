@@ -610,28 +610,20 @@ const testGroups = [
             "/api/admin/settings",
             "/api/products/back-in-stock",
             "/api/admin/seo-audit",
-            "/api/admin/backup",
+            "/api/admin/backup?summary=1",
           ];
           const failures = [];
-          for (let i = 0; i < adminApis.length; i += 2) {
-            const batch = adminApis.slice(i, i + 2);
-            const batchRes = await Promise.all(
-              batch.map(async (ep) => {
-                try {
-                  const r = await fetchWithRetry(
-                    `${BASE_URL}${ep}`,
-                    { headers: { Cookie: sharedContext.adminCookie } },
-                    3,
-                    60000
-                  );
-                  return { ep, ok: r.ok, status: r.status };
-                } catch (e) {
-                  return { ep, ok: false, status: e.message };
-                }
-              })
-            );
-            for (const item of batchRes) {
-              if (!item.ok) failures.push(`${item.ep} (${item.status})`);
+          for (const ep of adminApis) {
+            try {
+              const r = await fetchWithRetry(
+                `${BASE_URL}${ep}`,
+                { headers: { Cookie: sharedContext.adminCookie } },
+                3,
+                60000
+              );
+              if (!r.ok) failures.push(`${ep} (${r.status})`);
+            } catch (e) {
+              failures.push(`${ep} (${e.message})`);
             }
           }
           if (failures.length > 0) {

@@ -65,6 +65,7 @@ export default function Header() {
   const deviceOffers = tbCfg?.deviceOffers || layoutCfg?.deviceOffers || {};
   const annCfg = headerCfg?.announcement || {};
 
+  const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
   const [userLabel, setUserLabel] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState<boolean>(false);
@@ -433,6 +434,7 @@ export default function Header() {
   }, []);
 
   useEffect(() => {
+    setIsHydrated(true);
     themeEngine.initThemeListener();
     if (typeof document !== "undefined") {
       const domDark =
@@ -648,6 +650,7 @@ export default function Header() {
 
         <header
           data-axon-header="main"
+          data-hydrated={isHydrated ? "true" : "false"}
           className="w-full px-3 sm:px-6 pt-2.5 pointer-events-auto transition-all duration-300"
         >
           <div

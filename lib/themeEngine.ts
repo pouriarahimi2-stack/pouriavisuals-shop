@@ -37,10 +37,14 @@ export const themeEngine = {
     const root = document.documentElement;
     if (targetTheme === "dark") {
       root.classList.add("dark");
+      root.classList.remove("light");
       root.setAttribute("data-theme", "dark");
+      root.style.colorScheme = "dark";
     } else {
       root.classList.remove("dark");
+      root.classList.add("light");
       root.setAttribute("data-theme", "light");
+      root.style.colorScheme = "light";
     }
 
     window.dispatchEvent(new CustomEvent("theme_changed", { detail: targetTheme }));
@@ -53,7 +57,6 @@ export const themeEngine = {
     if (window.matchMedia) {
       const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
       const handleChange = (e: MediaQueryListEvent | MediaQueryList) => {
-        // اگر کاربر سیستم‌عامل خود را بین Dark و Light تغییر دهد، سایت بلافاصله با سیستم هماهنگ می‌شود
         sessionStorage.removeItem("axon_theme_manual_override");
         this.applyTheme(e.matches ? "dark" : "light", false);
       };

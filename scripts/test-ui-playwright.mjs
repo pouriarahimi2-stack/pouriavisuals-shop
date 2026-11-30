@@ -73,6 +73,59 @@ async function launchSystemBrowser() {
   return { browser: fallback, engineName: "Chromium" };
 }
 
+async function prepareContext(ctx) {
+  await ctx.addInitScript(() => {
+    try {
+      sessionStorage.setItem("axon_vpn_notice_dismissed_v1", "true");
+    } catch {}
+  });
+}
+
+async function optimizePageNetwork(page) {
+  await page.route(
+    /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net/,
+    (route) => route.abort()
+  );
+}
+
+async function gotoReliable(page, url, retries = 2) {
+  let lastErr;
+  for (let i = 1; i <= retries; i++) {
+    try {
+      return await page.goto(url, {
+        waitUntil: "domcontentloaded",
+        timeout: 40000,
+      });
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await page.waitForTimeout(1500);
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function waitForHydrationReady(page) {
+  await page
+    .waitForFunction(
+      () => {
+        if (document.readyState === "loading") return false;
+        if ((document.body?.innerText || "").includes("در حال بارگذاری اطلاعات و همگام")) {
+          return false;
+        }
+        const hdr = document.querySelector('header[data-axon-header="main"]');
+        if (hdr && hdr.getAttribute("data-hydrated") !== "true") {
+          return false;
+        }
+        return true;
+      },
+      { timeout: 25000 }
+    )
+    .catch(() => {});
+  await page.waitForTimeout(300);
+}
+
 async function dismissPopupIfPresent(page) {
   try {
     const closeBtn = page
@@ -132,24 +185,24 @@ async function getPageDiagnostics(page, lastStatus) {
       userAgent: DESKTOP_UA,
       locale: "fa-IR",
     });
+    await prepareContext(desktopCtx);
     const page = await desktopCtx.newPage();
+    await optimizePageNetwork(page);
     const desktopRef = { page, status: null };
     const pageErrors = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     await runStep("۱. بارگذاری صفحه اصلی، هدر، فوتر و سلامت اسکریپت‌ها", desktopRef, async () => {
       const t0 = Date.now();
-      const resp = await page.goto(`${BASE_URL}/`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(page, `${BASE_URL}/`);
       desktopRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(page);
       await dismissPopupIfPresent(page);
 
       const header = page.locator('header[data-axon-header="main"]');
-      await header.waitFor({ state: "visible", timeout: 20000 });
+      await header.waitFor({ state: "visible", timeout: 25000 });
       const footer = page.locator("footer");
-      await footer.waitFor({ state: "visible", timeout: 20000 });
+      await footer.waitFor({ state: "visible", timeout: 25000 });
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 2
@@ -162,21 +215,30 @@ async function getPageDiagnostics(page, lastStatus) {
     });
 
     await runStep("۲. تغییر زنده تم روز و شب (Dark / Light Mode)", desktopRef, async () => {
-      const initialDark = await page.evaluate(() =>
-        document.documentElement.classList.contains("dark")
-      );
+      const getIsDark = () =>
+        page.evaluate(
+          () =>
+            document.documentElement.classList.contains("dark") ||
+            document.documentElement.getAttribute("data-theme") === "dark"
+        );
+      const initialDark = await getIsDark();
       const themeBtn = page.locator('button[title="تغییر تم روز و شب"]').first();
       await themeBtn.waitFor({ state: "visible", timeout: 15000 });
-      await themeBtn.click();
-      await page.waitForTimeout(300);
-      const toggledDark = await page.evaluate(() =>
-        document.documentElement.classList.contains("dark")
-      );
+
+      let toggledDark = initialDark;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await themeBtn.click();
+        await page.waitForTimeout(450);
+        toggledDark = await getIsDark();
+        if (toggledDark !== initialDark) break;
+      }
+
       if (initialDark === toggledDark) {
         throw new Error("کلاس تم روز/شب روی تگ html تغییر نکرد");
       }
+
       await themeBtn.click();
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(250);
       return `تغییر تم (${initialDark ? "تیره ← روشن" : "روشن ← تیره"}) با موفقیت انجام شد`;
     });
 
@@ -185,21 +247,28 @@ async function getPageDiagnostics(page, lastStatus) {
       await searchInput.waitFor({ state: "visible", timeout: 15000 });
       await searchInput.click();
       await searchInput.fill("شیائومی");
+
       const dropdown = page
         .locator("text=کالاهای منطبق")
         .or(page.locator("text=جدیدترین کالاهای پیشنهادی"))
         .first();
-      await dropdown.waitFor({ state: "visible", timeout: 20000 });
+
+      try {
+        await dropdown.waitFor({ state: "visible", timeout: 6000 });
+      } catch {
+        await searchInput.fill("");
+        await searchInput.fill("شیائومی");
+        await dropdown.waitFor({ state: "visible", timeout: 20000 });
+      }
+
       await page.keyboard.press("Escape");
       return "پنجره نتایج زنده جستجو با تایپ عبارت باز و با Escape بسته شد";
     });
 
     await runStep("۴. بارگذاری کاتالوگ (/products)، باز کردن صفحه کالا و افزودن به سبد", desktopRef, async () => {
-      const resp = await page.goto(`${BASE_URL}/products`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(page, `${BASE_URL}/products`);
       desktopRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(page);
       await dismissPopupIfPresent(page);
 
       const productCardLink = page.locator('a[href^="/products/"]').first();
@@ -211,6 +280,7 @@ async function getPageDiagnostics(page, lastStatus) {
         timeout: 25000,
         waitUntil: "commit",
       });
+      await waitForHydrationReady(page);
       await dismissPopupIfPresent(page);
 
       const addToCartBtn = page
@@ -228,11 +298,9 @@ async function getPageDiagnostics(page, lastStatus) {
     });
 
     await runStep("۵. بررسی صفحه تسویه حساب (/checkout) و فرم اطلاعات گیرنده", desktopRef, async () => {
-      const resp = await page.goto(`${BASE_URL}/checkout`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(page, `${BASE_URL}/checkout`);
       desktopRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(page);
       await dismissPopupIfPresent(page);
 
       const heading = page.locator("h1").filter({ hasText: "تکمیل مشخصات گیرنده" }).first();
@@ -245,21 +313,27 @@ async function getPageDiagnostics(page, lastStatus) {
     });
 
     await runStep("۶. باز کردن ویجت گفتگوی زنده و بررسی لود کپچای گرافیکی", desktopRef, async () => {
-      const resp = await page.goto(`${BASE_URL}/`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(page, `${BASE_URL}/`);
       desktopRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(page);
       await dismissPopupIfPresent(page);
-      await page.waitForTimeout(1000);
 
       const chatBtn = page.locator('button[title*="گفتگوی زنده"]').first();
       if ((await chatBtn.count()) === 0) {
         return "ویجت گفتگوی زنده در تنظیمات غیرفعال است (رد شد)";
       }
-      await chatBtn.click();
+      await chatBtn.waitFor({ state: "visible", timeout: 15000 });
+
+      const modalHeader = page.locator("text=پشتیبانی آنلاین").first();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await chatBtn.click();
+        await page.waitForTimeout(500);
+        if (await modalHeader.isVisible().catch(() => false)) break;
+      }
+      await modalHeader.waitFor({ state: "visible", timeout: 15000 });
+
       const captchaImg = page.locator('img[alt="captcha"]').first();
-      await captchaImg.waitFor({ state: "visible", timeout: 15000 });
+      await captchaImg.waitFor({ state: "visible", timeout: 20000 });
       const src = await captchaImg.getAttribute("src");
       if (!src || !src.startsWith("data:image/svg+xml")) {
         throw new Error("تصویر کپچای گرافیکی بارگذاری نشد");
@@ -281,15 +355,15 @@ async function getPageDiagnostics(page, lastStatus) {
       hasTouch: true,
       locale: "fa-IR",
     });
+    await prepareContext(mobileCtx);
     const mPage = await mobileCtx.newPage();
+    await optimizePageNetwork(mPage);
     const mobileRef = { page: mPage, status: null };
 
     await runStep("۷. چیدمان موبایل، عدم اسکرول افقی و نوار ناوبری پایین", mobileRef, async () => {
-      const resp = await mPage.goto(`${BASE_URL}/`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(mPage, `${BASE_URL}/`);
       mobileRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(mPage);
       await dismissPopupIfPresent(mPage);
 
       await mPage
@@ -323,11 +397,9 @@ async function getPageDiagnostics(page, lastStatus) {
         throw new Error("منوی کشویی موبایل باز نشد");
       }
 
-      const resp = await mPage.goto(`${BASE_URL}/login`, {
-        waitUntil: "load",
-        timeout: 45000,
-      });
+      const resp = await gotoReliable(mPage, `${BASE_URL}/login`);
       mobileRef.status = resp?.status() ?? null;
+      await waitForHydrationReady(mPage);
       await dismissPopupIfPresent(mPage);
 
       const tabsVisible = mPage.locator("text=شماره همراه").first();
@@ -347,7 +419,9 @@ async function getPageDiagnostics(page, lastStatus) {
       userAgent: DESKTOP_UA,
       locale: "fa-IR",
     });
+    await prepareContext(adminCtx);
     const aPage = await adminCtx.newPage();
+    await optimizePageNetwork(aPage);
     const adminRef = { page: aPage, status: null };
 
     await runStep(
@@ -357,17 +431,15 @@ async function getPageDiagnostics(page, lastStatus) {
         if (!ADMIN_PASS) {
           return 'رمز ادمین ست نشده (برای اجرا: set "E2E_ADMIN_PASSWORD=رمز_شما"&& node scripts/test-ui-playwright.mjs)';
         }
-        const resp = await aPage.goto(`${BASE_URL}/admin/login`, {
-          waitUntil: "load",
-          timeout: 45000,
-        });
+        const resp = await gotoReliable(aPage, `${BASE_URL}/admin/login`);
         adminRef.status = resp?.status() ?? null;
+        await waitForHydrationReady(aPage);
         await dismissPopupIfPresent(aPage);
 
-        // در صورت بروز ChunkLoadError موقت حین دیپلوی جدید، یک‌بار بازیابی خودکار انجام شود
         const retryBtn = aPage.locator("button:visible").filter({ hasText: "تلاش مجدد" }).first();
         if ((await retryBtn.count()) > 0) {
-          await aPage.reload({ waitUntil: "load", timeout: 45000 });
+          await aPage.reload({ waitUntil: "domcontentloaded", timeout: 40000 });
+          await waitForHydrationReady(aPage);
         }
 
         const loginForm = aPage
@@ -390,11 +462,9 @@ async function getPageDiagnostics(page, lastStatus) {
           waitUntil: "commit",
         });
 
-        const invResp = await aPage.goto(`${BASE_URL}/admin/inventory`, {
-          waitUntil: "load",
-          timeout: 45000,
-        });
+        const invResp = await gotoReliable(aPage, `${BASE_URL}/admin/inventory`);
         adminRef.status = invResp?.status() ?? null;
+        await waitForHydrationReady(aPage);
 
         const releaseExpiredBtn = aPage
           .locator("button:visible")

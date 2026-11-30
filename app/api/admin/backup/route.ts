@@ -43,30 +43,28 @@ export async function buildFullSiteSnapshot(countsOnly = false) {
   const counts: Record<string, number> = {};
   let totalRecords = 0;
 
-  for (let i = 0; i < SNAPSHOT_TABLES.length; i += 6) {
-    const batch = SNAPSHOT_TABLES.slice(i, i + 6);
-    const batchResults = await Promise.all(
-      batch.map(async (tbl) => {
-        try {
-          if (countsOnly) {
-            const { count } = await supabaseAdmin
-              .from(tbl)
-              .select("id", { count: "exact", head: true });
-            return { tbl, rows: [], count: Number(count || 0) };
-          }
-          const { data } = await supabaseAdmin.from(tbl).select("*").limit(5000);
-          const rows = Array.isArray(data) ? data : [];
-          return { tbl, rows, count: rows.length };
-        } catch {
-          return { tbl, rows: [], count: 0 };
+  const results = await Promise.all(
+    SNAPSHOT_TABLES.map(async (tbl) => {
+      try {
+        if (countsOnly) {
+          const { count } = await supabaseAdmin
+            .from(tbl)
+            .select("id", { count: "exact", head: true });
+          return { tbl, rows: [], count: Number(count || 0) };
         }
-      })
-    );
-    for (const item of batchResults) {
-      tables[item.tbl] = item.rows;
-      counts[item.tbl] = item.count;
-      totalRecords += item.count;
-    }
+        const { data } = await supabaseAdmin.from(tbl).select("*").limit(5000);
+        const rows = Array.isArray(data) ? data : [];
+        return { tbl, rows, count: rows.length };
+      } catch {
+        return { tbl, rows: [], count: 0 };
+      }
+    })
+  );
+
+  for (const item of results) {
+    tables[item.tbl] = item.rows;
+    counts[item.tbl] = item.count;
+    totalRecords += item.count;
   }
 
   counts.all_reviews =

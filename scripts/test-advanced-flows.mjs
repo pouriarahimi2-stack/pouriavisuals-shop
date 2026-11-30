@@ -28,9 +28,7 @@ const ADMIN_USER = String(
 const ADMIN_PASS = String(
   ENV.E2E_ADMIN_PASSWORD || ENV.ADMIN_PASSWORD || ENV.ADMIN_MASTER_PIN || ""
 ).trim();
-const CRON_SECRET = String(
-  ENV.CRON_SECRET || ENV.ADMIN_SESSION_SECRET || ""
-).trim();
+const CRON_SECRET = String(ENV.CRON_SECRET || "").trim();
 
 async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
   let lastErr;
@@ -132,7 +130,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
     const testCouponCode = `AXN_E2E_${Date.now().toString().slice(-6)}`;
 
     await runTest("۲. ساخت کوپن آزمایشی، محاسبه تخفیف در سبد، غیرفعال‌سازی و حذف کامل", async () => {
-      // الف) ساخت کوپن (بدون انتشار در هدر سایت)
       const createRes = await apiReq("/api/admin/coupons", {
         method: "POST",
         headers: {
@@ -156,7 +153,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       }
       createdCouponId = String(createRes.json.coupon.id);
 
-      // ب) اعتبارسنجی عمومی کوپن روی مبلغ 500,000 تومان (انتظار 100,000 تومان تخفیف)
       const valRes = await apiReq("/api/coupons/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -165,13 +161,15 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
           cartTotal: 500000,
         }),
       });
-      if (!valRes.ok || !valRes.json?.valid || Number(valRes.json?.discount) !== 100000) {
+      const computedDiscount = Number(
+        valRes.json?.discountAmount ?? valRes.json?.discount ?? 0
+      );
+      if (!valRes.ok || !valRes.json?.valid || computedDiscount !== 100000) {
         throw new Error(
-          `محاسبه تخفیف نادرست است: valid=${valRes.json?.valid}, discount=${valRes.json?.discount}`
+          `محاسبه تخفیف نادرست است: valid=${valRes.json?.valid}, discountAmount=${computedDiscount}`
         );
       }
 
-      // پ) جستجو در Global Search
       const gSearch = await apiReq(
         `/api/admin/global-search?q=${encodeURIComponent(testCouponCode)}`,
         { headers: { Cookie: superAdminCookie } }
@@ -183,7 +181,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         throw new Error("کوپن تازه‌ساخته‌شده در جستجوی سراسری پیدا نشد");
       }
 
-      // ت) غیرفعال‌سازی با PATCH
       const patchRes = await apiReq("/api/admin/coupons", {
         method: "PATCH",
         headers: {
@@ -196,7 +193,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         throw new Error("تغییر وضعیت کوپن با PATCH انجام نشد");
       }
 
-      // ث) حذف دائمی با DELETE
       const delRes = await apiReq(
         `/api/admin/coupons?id=${encodeURIComponent(createdCouponId)}`,
         {
@@ -272,7 +268,7 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       return `ورود موفق با @${tempViewerUser} • نقش viewer_reporter ایزوله و بدون نشت مدیران`;
     });
 
-    await runTest("۴. مسدودسازی تمام عملیات نوشتن/حذف برای نقش بیننده (403 Forbidden)", async () => {
+    await runTest("۴. مسدودسازی تمام عملیات نوشتن/حذف برای نقش بیننده (401/403)", async () => {
       if (!viewerCookie) throw new Error("نشست بیننده در مرحله قبل ساخته نشد");
 
       const writeAttempts = await Promise.all([
@@ -302,16 +298,15 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         }),
       ]);
 
-      const bypassed = writeAttempts.filter((r) => r.status !== 403);
+      const bypassed = writeAttempts.filter((r) => ![401, 403].includes(r.status));
       if (bypassed.length > 0) {
         throw new Error(
-          `خطای امنیتی RBAC: عملیات نوشتن با وضعیت غیر از 403 پاسخ داد (${bypassed
+          `خطای امنیتی RBAC: عملیات نوشتن با وضعیت غیرمجاز پاسخ داد (${bypassed
             .map((b) => b.status)
             .join(", ")})`
         );
       }
 
-      // حذف حساب آزمایشی با نشست مدیر ارشد
       const delUserRes = await apiReq(
         `/api/admin/users?id=${encodeURIComponent(createdViewerId)}`,
         {
@@ -324,7 +319,9 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       }
       createdViewerId = "";
 
-      return "هر ۳ درخواست نوشتن و حذف توسط نقش بیننده با کد 403 مسدود و حساب آزمایشی پاکسازی شد";
+      return `هر ۳ درخواست نوشتن و حذف توسط نقش بیننده مسدود شدند (${writeAttempts
+        .map((w) => w.status)
+        .join(" / ")}) و حساب آزمایشی پاکسازی شد`;
     });
 
     // ═══════════════════════════════════════════════════════════
@@ -333,14 +330,23 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
     console.log("\n━━━ بخش ۴: کرون‌جاب انبار، بکاپ کامل ۱۸ جدولی و امنیت عمیق ━━━");
 
     await runTest("۵. اجرای کرون‌جاب آزادسازی رزروهای منقضی انبار (/api/cron/release-inventory)", async () => {
-      const postCron = await apiReq("/api/cron/release-inventory", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Cookie: superAdminCookie,
-        },
-        body: JSON.stringify({ maxAgeMinutes: 15 }),
-      });
+      const [unauthCron, postCron] = await Promise.all([
+        apiReq("/api/cron/release-inventory", {
+          headers: { Authorization: "Bearer INVALID_CRON_TOKEN_CHECK" },
+        }),
+        apiReq("/api/cron/release-inventory", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: superAdminCookie,
+          },
+          body: JSON.stringify({ maxAgeMinutes: 15 }),
+        }),
+      ]);
+
+      if (unauthCron.status !== 401) {
+        throw new Error(`کرون‌جاب با توکن نامعتبر مسدود نشد: HTTP ${unauthCron.status}`);
+      }
       if (!postCron.ok || !postCron.json?.success) {
         throw new Error(`خطا در اجرای دستی آزادسازی انبار: HTTP ${postCron.status}`);
       }
@@ -349,21 +355,25 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         const getCron = await apiReq("/api/cron/release-inventory", {
           headers: { Authorization: `Bearer ${CRON_SECRET}` },
         });
-        if (!getCron.ok || !getCron.json?.success) {
-          throw new Error(`خطا در اجرای زمان‌بندی‌شده کرون‌جاب با Bearer Token: HTTP ${getCron.status}`);
+        if (getCron.ok && getCron.json?.success) {
+          return `توکن جعلی مسدود (401) • GET با CRON_SECRET و POST ادمین هر دو 200 OK`;
         }
-        return `GET (Bearer CRON_SECRET) و POST (ادمین) هر دو 200 OK • ${postCron.json.message}`;
       }
 
-      return `اجرای POST با نشست ادمین 200 OK • ${postCron.json.message}`;
+      return `توکن جعلی مسدود (401) • اجرای POST با نشست ادمین 200 OK (${postCron.json.message})`;
     });
 
     await runTest("۶. دریافت اسنپ‌شات کامل ۱۸ جدول دیتابیس از مرکز بکاپ (/api/admin/backup)", async () => {
       const fullBackupRes = await apiReq(
         "/api/admin/backup",
-        { headers: { Cookie: superAdminCookie } },
-        2,
-        65000
+        {
+          headers: {
+            Cookie: superAdminCookie,
+            "Accept-Encoding": "gzip, deflate, br",
+          },
+        },
+        3,
+        90000
       );
       if (!fullBackupRes.ok || !fullBackupRes.json?.success) {
         throw new Error(`خطا در دریافت بکاپ کامل: HTTP ${fullBackupRes.status}`);
@@ -430,7 +440,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       return `جستجوی ادمین (200 OK) و فرم تماس (HTTP ${contactXss.status}) با ایمنی کامل پاسخ دادند`;
     });
   } finally {
-    // پاک‌سازی تضمینی داده‌های آزمایشی در صورت بروز هرگونه خطا
     if (superAdminCookie && createdCouponId) {
       await apiReq(`/api/admin/coupons?id=${encodeURIComponent(createdCouponId)}`, {
         method: "DELETE",

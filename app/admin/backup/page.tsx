@@ -14,6 +14,27 @@ interface BackupEntry {
   counts: Record<string, number>;
 }
 
+const ALL_SNAPSHOT_TABLES = [
+  "products",
+  "categories",
+  "orders",
+  "crm_customers",
+  "customers",
+  "customer_wallets",
+  "coupons",
+  "banners",
+  "posts",
+  "tech_news",
+  "modular_pages",
+  "site_info",
+  "site_styles",
+  "messages",
+  "contact_messages",
+  "inventory_logs",
+  "reviews",
+  "product_reviews",
+];
+
 const MONITORED_TABLES = [
   { key: "products", label: "📦 محصولات کاتالوگ" },
   { key: "categories", label: "📁 دسته‌بندی‌ها" },
@@ -33,11 +54,12 @@ const MONITORED_TABLES = [
 
 export default function AdminBackupPage() {
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [fullSnapshot, setFullSnapshot] = useState<any>(null);
+  const [totalSnapshotRecords, setTotalSnapshotRecords] = useState<number>(0);
   const [history, setHistory] = useState<BackupEntry[]>([]);
   const [latestBackupNumber, setLatestBackupNumber] = useState<number>(101);
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -48,13 +70,13 @@ export default function AdminBackupPage() {
   const fetchSnapshotAndHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/backup?t=" + Date.now(), {
+      const res = await fetch("/api/admin/backup?summary=1&t=" + Date.now(), {
         cache: "no-store",
       });
       const json = await res.json();
-      if (json.success && json.backup) {
-        setFullSnapshot(json.backup);
-        setCounts(json.backup.counts || {});
+      if (json.success) {
+        setCounts(json.counts || {});
+        setTotalSnapshotRecords(Number(json.totalRecords || 0));
         setHistory(Array.isArray(json.history) ? json.history : []);
         if (json.latestBackupNumber) {
           setLatestBackupNumber(Number(json.latestBackupNumber));
@@ -74,30 +96,71 @@ export default function AdminBackupPage() {
     fetchSnapshotAndHistory();
   }, [fetchSnapshotAndHistory]);
 
-  const handleDownloadBackupJson = (customNumber?: number) => {
-    if (!fullSnapshot) return;
-    soundEngine.playSuccess();
+  const handleDownloadBackupJson = async (customNumber?: number) => {
+    soundEngine.playClick();
+    setDownloading(true);
+    setFeedback(null);
     const num = customNumber || latestBackupNumber;
-    const payloadToSave = {
-      ...fullSnapshot,
-      backupNumber: num,
-      exported_at: new Date().toISOString(),
-    };
-    const dataStr = JSON.stringify(payloadToSave, null, 2);
-    const blob = new Blob([dataStr], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const dateTag = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = "axoncore_backup_#" + num + "_" + dateTag + ".json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setFeedback({
-      type: "success",
-      text: "✓ فایل پشتیبان کامل شماره #" + num + " با فرمت JSON دانلود شد.",
-    });
+
+    try {
+      const tablesData: Record<string, any[]> = {};
+      const freshCounts: Record<string, number> = {};
+      let computedTotal = 0;
+
+      const results = await Promise.all(
+        ALL_SNAPSHOT_TABLES.map(async (tbl) => {
+          const r = await fetch(
+            `/api/admin/backup?table=${encodeURIComponent(tbl)}&t=${Date.now()}`,
+            { cache: "no-store" }
+          );
+          if (!r.ok) throw new Error(`خطا در دریافت جدول ${tbl}`);
+          const j = await r.json();
+          const rows = Array.isArray(j.rows) ? j.rows : [];
+          return { tbl, rows };
+        })
+      );
+
+      for (const item of results) {
+        tablesData[item.tbl] = item.rows;
+        freshCounts[item.tbl] = item.rows.length;
+        computedTotal += item.rows.length;
+      }
+
+      const payloadToSave = {
+        version: "AXON_CORE_FULL_SNAPSHOT_2026",
+        backupNumber: num,
+        created_at: new Date().toISOString(),
+        exported_at: new Date().toISOString(),
+        totalRecords: computedTotal,
+        counts: freshCounts,
+        tables: tablesData,
+      };
+
+      const dataStr = JSON.stringify(payloadToSave, null, 2);
+      const blob = new Blob([dataStr], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const dateTag = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = "axoncore_backup_#" + num + "_" + dateTag + ".json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      soundEngine.playSuccess();
+      setFeedback({
+        type: "success",
+        text: `✓ فایل پشتیبان کامل شماره #${num} شامل ${ALL_SNAPSHOT_TABLES.length} جدول (${computedTotal} رکورد) دانلود شد.`,
+      });
+    } catch (err: any) {
+      setFeedback({
+        type: "error",
+        text: err?.message || "خطا در آماده‌سازی فایل پشتیبان.",
+      });
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const handleCreateManualNumberedBackup = async () => {
@@ -116,8 +179,8 @@ export default function AdminBackupPage() {
       const json = await res.json();
       if (res.ok && json.success) {
         soundEngine.playSuccess();
-        setFullSnapshot(json.backup);
-        setCounts(json.backup?.counts || {});
+        setCounts(json.counts || {});
+        setTotalSnapshotRecords(Number(json.totalRecords || 0));
         setHistory(json.history || []);
         setLatestBackupNumber(json.backupNumber);
         setLastBackupAt(new Date().toISOString());
@@ -212,8 +275,6 @@ export default function AdminBackupPage() {
     }
   };
 
-  const totalSnapshotRecords = fullSnapshot?.totalRecords || 0;
-
   return (
     <div
       className="space-y-6 font-sans select-text text-[var(--text-primary)]"
@@ -248,10 +309,12 @@ export default function AdminBackupPage() {
           <button
             type="button"
             onClick={() => handleDownloadBackupJson()}
-            disabled={loading || !fullSnapshot}
+            disabled={loading || downloading}
             className="flex-1 lg:flex-initial justify-center px-5 py-3 rounded-2xl bg-[var(--accent-blue)] text-white font-black shadow-lg hover:opacity-90 transition cursor-pointer disabled:opacity-50"
           >
-            ⬇️ دانلود فایل پشتیبان کامل (#{latestBackupNumber})
+            {downloading
+              ? "در حال تجمیع ۱۸ جدول..."
+              : `⬇️ دانلود فایل پشتیبان کامل (#${latestBackupNumber})`}
           </button>
 
           <label className="flex-1 lg:flex-initial justify-center px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-lg transition cursor-pointer flex items-center gap-2">
@@ -384,8 +447,9 @@ export default function AdminBackupPage() {
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
+                    disabled={downloading}
                     onClick={() => handleDownloadBackupJson(item.backupNumber)}
-                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] hover:border-emerald-500 text-emerald-400 font-black cursor-pointer transition"
+                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] hover:border-emerald-500 text-emerald-400 font-black cursor-pointer transition disabled:opacity-50"
                   >
                     ⬇️ دانلود JSON شماره #{item.backupNumber}
                   </button>

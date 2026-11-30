@@ -38,6 +38,23 @@ const SNAPSHOT_TABLES = [
   "product_reviews",
 ];
 
+function compactOversizedStrings(value: any, maxLen = 60000): any {
+  if (typeof value === "string") {
+    return value.length > maxLen ? value.slice(0, maxLen) + "...[TRUNCATED]" : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => compactOversizedStrings(item, maxLen));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = compactOversizedStrings(v, maxLen);
+    }
+    return out;
+  }
+  return value;
+}
+
 export async function buildFullSiteSnapshot(countsOnly = false) {
   const tables: Record<string, any[]> = {};
   const counts: Record<string, number> = {};
@@ -86,6 +103,30 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         { success: false, message: "دسترسی غیرمجاز." },
         { status: 401 }
+      );
+    }
+
+    const singleTable = req.nextUrl.searchParams.get("table");
+    if (singleTable) {
+      if (!SNAPSHOT_TABLES.includes(singleTable)) {
+        return NextResponse.json(
+          { success: false, message: "نام جدول معتبر نیست." },
+          { status: 400 }
+        );
+      }
+      const { data } = await supabaseAdmin
+        .from(singleTable)
+        .select("*")
+        .limit(5000);
+      const rows = Array.isArray(data) ? data : [];
+      return NextResponse.json(
+        {
+          success: true,
+          table: singleTable,
+          count: rows.length,
+          rows,
+        },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
       );
     }
 
@@ -140,23 +181,26 @@ export async function GET(req: NextRequest) {
       } catch {}
     }
 
+    let safeBackupPayload: any = undefined;
+    if (!summaryOnly) {
+      const rawJson = JSON.stringify(snapshot);
+      safeBackupPayload =
+        rawJson.length > 3_500_000
+          ? { ...compactOversizedStrings(snapshot, 40000), backupNumber: latestBackupNumber }
+          : { ...snapshot, backupNumber: latestBackupNumber };
+    }
+
     return NextResponse.json(
       {
         success: true,
         latestBackupNumber,
         lastBackup: history[0]?.createdAt || new Date().toISOString(),
         todayKey,
+        tableNames: SNAPSHOT_TABLES,
         history: history.slice(0, 30),
         counts: snapshot.counts,
         totalRecords: snapshot.totalRecords,
-        ...(summaryOnly
-          ? {}
-          : {
-              backup: {
-                ...snapshot,
-                backupNumber: latestBackupNumber,
-              },
-            }),
+        ...(summaryOnly ? {} : { backup: safeBackupPayload }),
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
@@ -193,7 +237,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === "create_numbered_backup") {
       const [snapshot, siteRow] = await Promise.all([
-        buildFullSiteSnapshot(false),
+        buildFullSiteSnapshot(true),
         getMasterSiteInfoRow(),
       ]);
 
@@ -252,7 +296,8 @@ export async function POST(req: NextRequest) {
         backupNumber: nextNum,
         entry,
         history: nextHistory,
-        backup: { ...snapshot, backupNumber: nextNum },
+        counts: snapshot.counts,
+        totalRecords: snapshot.totalRecords,
         message:
           "✓ پشتیبان کامل شماره #" +
           nextNum +

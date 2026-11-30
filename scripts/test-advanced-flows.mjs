@@ -364,29 +364,40 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
     });
 
     await runTest("۶. دریافت اسنپ‌شات کامل ۱۸ جدول دیتابیس از مرکز بکاپ (/api/admin/backup)", async () => {
-      const fullBackupRes = await apiReq(
-        "/api/admin/backup",
-        {
-          headers: {
-            Cookie: superAdminCookie,
-            "Accept-Encoding": "gzip, deflate, br",
-          },
-        },
-        3,
-        90000
-      );
-      if (!fullBackupRes.ok || !fullBackupRes.json?.success) {
-        throw new Error(`خطا در دریافت بکاپ کامل: HTTP ${fullBackupRes.status}`);
+      const summaryRes = await apiReq("/api/admin/backup?summary=1", {
+        headers: { Cookie: superAdminCookie },
+      });
+      if (!summaryRes.ok || !summaryRes.json?.success) {
+        throw new Error(`خطا در دریافت متادیتای بکاپ: HTTP ${summaryRes.status}`);
       }
-      const bkp = fullBackupRes.json.backup;
-      if (!bkp || bkp.version !== "AXON_CORE_FULL_SNAPSHOT_2026" || !bkp.tables) {
-        throw new Error("ساختار اسنپ‌شات کامل ۱۸ جدولی ناقص است");
-      }
-      const tableNames = Object.keys(bkp.tables);
+
+      const tableNames = Array.isArray(summaryRes.json.tableNames)
+        ? summaryRes.json.tableNames
+        : Object.keys(summaryRes.json.counts || {}).filter((k) => k !== "all_reviews");
+
       if (tableNames.length < 15) {
         throw new Error(`تعداد جداول بکاپ کمتر از حد انتظار است: ${tableNames.length}`);
       }
-      return `نسخه ${bkp.version} • ${tableNames.length} جدول و ${bkp.totalRecords} رکورد با موفقیت دریافت شد`;
+
+      let fetchedRowsTotal = 0;
+      for (let i = 0; i < tableNames.length; i += 6) {
+        const batch = tableNames.slice(i, i + 6);
+        const batchResults = await Promise.all(
+          batch.map((tbl) =>
+            apiReq(`/api/admin/backup?table=${encodeURIComponent(tbl)}`, {
+              headers: { Cookie: superAdminCookie },
+            })
+          )
+        );
+        for (const r of batchResults) {
+          if (!r.ok || !r.json?.success || !Array.isArray(r.json?.rows)) {
+            throw new Error(`خطا در بازیابی جدول بکاپ: HTTP ${r.status}`);
+          }
+          fetchedRowsTotal += r.json.rows.length;
+        }
+      }
+
+      return `بکاپ شماره #${summaryRes.json.latestBackupNumber} • ${tableNames.length} جدول و ${fetchedRowsTotal} رکورد کامل دریافت شد`;
     });
 
     await runTest("۷. تست محدودیت نرخ درخواست (Rate Limit) روی ورودهای ناموفق پیاپی", async () => {

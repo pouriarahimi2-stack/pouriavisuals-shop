@@ -76,7 +76,7 @@ function buildSignedCustomerJwt(phone, secret) {
   return `${unsigned}.${sig}`;
 }
 
-async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
+async function apiReq(path, options = {}, retries = 4, timeoutMs = 45000) {
   let lastErr;
   for (let i = 1; i <= retries; i++) {
     const controller = new AbortController();
@@ -104,7 +104,7 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
     } catch (err) {
       clearTimeout(timer);
       lastErr = err;
-      if (i < retries) await new Promise((r) => setTimeout(r, 1200 * i));
+      if (i < retries) await new Promise((r) => setTimeout(r, 2500 * i));
     }
   }
   throw new Error(lastErr?.message || "Network Error");

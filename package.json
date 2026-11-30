@@ -9,7 +9,10 @@
     "lint": "next lint",
     "push": "git add . && git commit -m \"update: auto commit changes\" && git push",
     "test:audit": "node axon-apex-sentinel.js",
-    "test": "jest --passWithNoTests"
+    "test": "jest --passWithNoTests",
+    "test:e2e": "node scripts/test-live-site.mjs https://axoncore.ir",
+    "test:ui": "node scripts/test-ui-playwright.mjs https://axoncore.ir",
+    "test:all": "npm run test:e2e && npm run test:ui"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.0",

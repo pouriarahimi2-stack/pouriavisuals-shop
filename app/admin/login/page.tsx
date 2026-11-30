@@ -1,7 +1,7 @@
 // File Path: app/admin/login/page.tsx
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { soundEngine } from "@/lib/soundEngine";
 import Link from "next/link";
 import AnimatedLogo from "@/components/AnimatedLogo";
@@ -11,7 +11,12 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,7 +63,7 @@ export default function AdminLoginPage() {
             );
           } catch {}
         }
-        window.location.href = "/admin/dashboard";
+        window.location.assign("/admin/dashboard");
       } else {
         setErrorMessage(data.message || "نام کاربری یا رمز عبور اشتباه است.");
       }
@@ -98,13 +103,19 @@ export default function AdminLoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleLogin} className="space-y-4 text-xs">
+        <form
+          onSubmit={handleLogin}
+          data-hydrated={hydrated ? "true" : "false"}
+          className="space-y-4 text-xs"
+        >
           <div className="space-y-1.5">
             <label className="font-bold text-slate-300 block">
               نام کاربری (Username):
             </label>
             <input
               type="text"
+              name="username"
+              autoComplete="username"
               required
               dir="ltr"
               value={username}
@@ -121,6 +132,8 @@ export default function AdminLoginPage() {
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="current-password"
                 required
                 dir="ltr"
                 value={password}

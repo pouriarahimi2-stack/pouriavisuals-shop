@@ -170,23 +170,6 @@ export default async function RootLayout({
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistrations().then(function(regs) {
-            regs.forEach(function(r) { r.unregister(); });
-          });
-        }
-      `,
-          }}
-        />
-        <script
-          dangerouslySetInnerHTML={{
-            __html:
-              "(function(){try{var m=sessionStorage.getItem('axon_theme_manual_override')==='true';var t=localStorage.getItem('theme');var sys=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var active=(m&&(t==='dark'||t==='light'))?t:sys;if(active==='dark'){document.documentElement.classList.add('dark');document.documentElement.setAttribute('data-theme','dark');}else{document.documentElement.classList.remove('dark');document.documentElement.setAttribute('data-theme','light');}}catch(e){}})();",
-          }}
-        />
         {googleFontUrl && (
           <link rel="preconnect" href="https://fonts.googleapis.com" />
         )}
@@ -203,7 +186,16 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{ __html: inlineStyle }}
         />
       </head>
-      <body className="bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased selection:bg-[var(--accent-blue)] selection:text-white">
+      <body
+        suppressHydrationWarning
+        className="bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased selection:bg-[var(--accent-blue)] selection:text-white"
+      >
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){try{if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.unregister();});});}var m=sessionStorage.getItem('axon_theme_manual_override')==='true';var t=localStorage.getItem('theme');var sys=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var active=(m&&(t==='dark'||t==='light'))?t:sys;if(active==='dark'){document.documentElement.classList.add('dark');document.documentElement.setAttribute('data-theme','dark');}else{document.documentElement.classList.remove('dark');document.documentElement.setAttribute('data-theme','light');}}catch(e){}})();",
+          }}
+        />
         <RealtimeGlobalListener />
         <MotionInit />
         <CartProvider>

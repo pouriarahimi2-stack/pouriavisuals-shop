@@ -435,7 +435,10 @@ export default function Header() {
   useEffect(() => {
     themeEngine.initThemeListener();
     if (typeof document !== "undefined") {
-      setIsDarkMode(document.documentElement.classList.contains("dark"));
+      const domDark =
+        document.documentElement.classList.contains("dark") ||
+        document.documentElement.getAttribute("data-theme") === "dark";
+      setIsDarkMode(domDark);
     }
     const hasLocal = syncUserSession();
     if (!hasLocal) {
@@ -476,7 +479,12 @@ export default function Header() {
 
   const toggleTheme = () => {
     soundEngine.playClick();
-    const next = !isDarkMode;
+    const currentlyDark =
+      typeof document !== "undefined"
+        ? document.documentElement.classList.contains("dark") ||
+          document.documentElement.getAttribute("data-theme") === "dark"
+        : isDarkMode;
+    const next = !currentlyDark;
     setIsDarkMode(next);
     themeEngine.applyTheme(next ? "dark" : "light", true);
   };

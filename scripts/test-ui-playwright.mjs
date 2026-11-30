@@ -364,6 +364,12 @@ async function getPageDiagnostics(page, lastStatus) {
         adminRef.status = resp?.status() ?? null;
         await dismissPopupIfPresent(aPage);
 
+        // در صورت بروز ChunkLoadError موقت حین دیپلوی جدید، یک‌بار بازیابی خودکار انجام شود
+        const retryBtn = aPage.locator("button:visible").filter({ hasText: "تلاش مجدد" }).first();
+        if ((await retryBtn.count()) > 0) {
+          await aPage.reload({ waitUntil: "load", timeout: 45000 });
+        }
+
         const loginForm = aPage
           .locator('form[data-hydrated="true"]:visible')
           .filter({ has: aPage.locator('input[type="password"]') })

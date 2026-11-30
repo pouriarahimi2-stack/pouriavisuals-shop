@@ -35,12 +35,45 @@ const OTP_SECRET = String(
     ENV.SUPABASE_SERVICE_ROLE_KEY ||
     ""
 ).trim();
+const CUSTOMER_SECRET = String(
+  ENV.CUSTOMER_JWT_SECRET ||
+    ENV.ADMIN_SESSION_SECRET ||
+    ENV.SUPABASE_SERVICE_ROLE_KEY ||
+    ""
+).trim();
 
 function buildSignedPhoneToken(phone, secret) {
-  const expiresAt = Date.now() + 15 * 60 * 1000;
-  const payload = `${phone}:${expiresAt}`;
-  const sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  const exp = Date.now() + 30 * 60 * 1000;
+  const payload = `${phone}:${exp}`;
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update("VERIFIED_PHONE:" + payload)
+    .digest("hex");
   return Buffer.from(`${payload}:${sig}`).toString("base64");
+}
+
+function buildSignedCustomerJwt(phone, secret) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(
+    JSON.stringify({ alg: "HS256", typ: "JWT" })
+  ).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: "cust_" + phone,
+      phone,
+      username: "مشتری تست یکپارچگی",
+      name: "مشتری تست یکپارچگی",
+      sid: "csid_e2e_" + Date.now(),
+      iat: now,
+      exp: now + 3600,
+    })
+  ).toString("base64url");
+  const unsigned = `${header}.${payload}`;
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(unsigned)
+    .digest("base64url");
+  return `${unsigned}.${sig}`;
 }
 
 async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
@@ -92,7 +125,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
   let total = 0;
   let adminCookie = "";
   let createdOrderId = "";
-  let createdOrderPhone = "";
   let createdTempProdIds = [];
   let createdContactMsgId = "";
 
@@ -118,21 +150,17 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
     }
     adminCookie = `admin_session_token=${loginRes.json.token}`;
 
-    // ═══════════════════════════════════════════════════════════
-    // بخش ۱: چرخه کامل سفارش، محاسبه مالیات/پست و بازگشت انبار
-    // ═══════════════════════════════════════════════════════════
     console.log("━━━ بخش ۱: چرخه واقعی سفارش، محاسبات مالی و انبار ━━━");
 
     await runTest("۱. ثبت سفارش واقعی آزمایشی، کسر انبار، تایید در گزارش مالی و لغو با بازگشت موجودی", async () => {
-      if (!OTP_SECRET) {
-        throw new Error("کلید OTP_HMAC_SECRET یا ADMIN_SESSION_SECRET در محیط یافت نشد");
+      if (!OTP_SECRET || !CUSTOMER_SECRET) {
+        throw new Error("کلیدهای امنیتی در محیط یافت نشدند");
       }
 
       const tag = Date.now().toString().slice(-6);
       const tempProdTitle = `محصول تست تراکنش ${tag}`;
       const tempCat = `__DEEP_CAT_${tag}__`;
 
-      // ۱) ساخت کالای آزمایشی با موجودی ۵ عدد
       const createProd = await apiReq("/api/admin/products", {
         method: "POST",
         headers: {
@@ -161,14 +189,16 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       const prodId = String(prodObj.id);
       createdTempProdIds.push(prodId);
 
-      // ۲) ثبت سفارش آزمایشی با توکن امضاشده
       const testPhone = `0912${Math.floor(1000000 + Math.random() * 8999999)}`;
-      createdOrderPhone = testPhone;
       const otpToken = buildSignedPhoneToken(testPhone, OTP_SECRET);
+      const customerJwt = buildSignedCustomerJwt(testPhone, CUSTOMER_SECRET);
 
       const checkoutRes = await apiReq("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `customer_session_token=${customerJwt}; axon_verified_phone_token=${otpToken}`,
+        },
         body: JSON.stringify({
           otpVerificationToken: otpToken,
           shippingMethod: "tipax",
@@ -192,7 +222,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       createdOrderId = String(checkoutRes.json.order.id);
       const orderNum = checkoutRes.json.order.order_number;
 
-      // ۳) بررسی کسر موجودی انبار (باید از ۵ به ۳ رسیده باشد)
       const invAfterOrder = await apiReq("/api/admin/financial?type=inventory", {
         headers: { Cookie: adminCookie },
       });
@@ -205,7 +234,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         );
       }
 
-      // ۴) بررسی وجود سفارش در پنل سفارشات و گزارش ماهانه مالی
       const [adminOrdersRes, monthlyFinRes] = await Promise.all([
         apiReq("/api/admin/orders", { headers: { Cookie: adminCookie } }),
         apiReq("/api/admin/financial?type=monthly", { headers: { Cookie: adminCookie } }),
@@ -220,10 +248,12 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         throw new Error("سفارش ثبت‌شده در لیست سفارشات ادمین یا گزارش مالی یافت نشد");
       }
 
-      // ۵) لغو سفارش توسط مشتری و بررسی بازگشت ۱۰۰٪ موجودی انبار به ۵ عدد
       const cancelRes = await apiReq(
         `/api/orders/track?id=${encodeURIComponent(createdOrderId)}&phone=${encodeURIComponent(testPhone)}`,
-        { method: "DELETE" }
+        {
+          method: "DELETE",
+          headers: { Cookie: `customer_session_token=${customerJwt}` },
+        }
       );
       if (!cancelRes.ok || !cancelRes.json?.success) {
         throw new Error(cancelRes.json?.message || `لغو سفارش ناموفق: HTTP ${cancelRes.status}`);
@@ -242,7 +272,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         );
       }
 
-      // ۶) حذف کالای آزمایشی
       await apiReq(`/api/admin/products?id=${encodeURIComponent(prodId)}`, {
         method: "DELETE",
         headers: { Cookie: adminCookie },
@@ -252,9 +281,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       return `سفارش ${orderNum} ثبت شد ← موجودی ۵ به ۳ کاهش یافت ← در مالی و سفارشات تایید شد ← لغو و بازگشت به ۵ انجام شد`;
     });
 
-    // ═══════════════════════════════════════════════════════════
-    // بخش ۲: ایمپورت گروهی و تغییر نام دسته‌بندی
-    // ═══════════════════════════════════════════════════════════
     console.log("\n━━━ بخش ۲: ایمپورت هوشمند کالا و مدیریت دسته‌بندی‌ها ━━━");
 
     await runTest("۲. ایمپورت محصول با محاسبه سود، تغییر نام دسته‌بندی و پاکسازی", async () => {
@@ -287,7 +313,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         throw new Error(importRes.json?.message || `ایمپورت ناموفق: HTTP ${importRes.status}`);
       }
 
-      // تغییر نام دسته‌بندی
       const renameRes = await apiReq("/api/admin/categories/rename", {
         method: "POST",
         headers: {
@@ -300,7 +325,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         throw new Error("تغییر نام دسته‌بندی ناموفق بود");
       }
 
-      // بررسی قیمت نهایی (400,000 + 25% = 500,000) و دسته‌بندی جدید
       const prodsRes = await apiReq("/api/products");
       const allProds = Array.isArray(prodsRes.json?.data)
         ? prodsRes.json.data
@@ -319,7 +343,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
         );
       }
 
-      // پاکسازی محصول آزمایشی
       await apiReq(`/api/admin/products?id=${encodeURIComponent(importedProd.id)}`, {
         method: "DELETE",
         headers: { Cookie: adminCookie },
@@ -329,9 +352,6 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
       return `محاسبه سود ۲۵٪ (۵۰۰,۰۰۰ تومان) + تغییر نام دسته‌بندی به ${newCat} + پاکسازی تایید شد`;
     });
 
-    // ═══════════════════════════════════════════════════════════
-    // بخش ۳: فرم تماس با ما و امنیت مدیا پروکسی
-    // ═══════════════════════════════════════════════════════════
     console.log("\n━━━ بخش ۳: تیکت‌های تماس با ما و مدیا پروکسی ━━━");
 
     await runTest("۳. ثبت پیام در فرم تماس (/api/contact)، مشاهده در پنل ادمین و حذف پاک", async () => {
@@ -420,3 +440,4 @@ async function apiReq(path, options = {}, retries = 2, timeoutMs = 45000) {
   console.log(`\n📊 نتیجه نهایی تست یکپارچگی عمیق: ${passed} از ${total} سناریو در ${sec} ثانیه پاس شد.\n`);
   if (passed < total) process.exitCode = 1;
 })();
+

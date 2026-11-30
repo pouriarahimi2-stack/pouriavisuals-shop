@@ -12,11 +12,12 @@
     "test": "jest --passWithNoTests",
     "test:e2e": "node scripts/test-live-site.mjs https://axoncore.ir",
     "test:ui": "node scripts/test-ui-playwright.mjs https://axoncore.ir",
-    "test:all": "npm run test:e2e && npm run test:advanced && npm run test:modules && npm run test:commerce && npm run test:deep && npm run test:ui",
+    "test:all": "npm run test:e2e && npm run test:advanced && npm run test:modules && npm run test:commerce && npm run test:deep && npm run test:ui && npm run test:ui-deep",
     "test:advanced": "node scripts/test-advanced-flows.mjs https://axoncore.ir",
     "test:modules": "node scripts/test-modules-e2e.mjs https://axoncore.ir",
     "test:commerce": "node scripts/test-commerce-e2e.mjs https://axoncore.ir",
-    "test:deep": "node scripts/test-deep-integrity.mjs https://axoncore.ir"
+    "test:deep": "node scripts/test-deep-integrity.mjs https://axoncore.ir",
+    "test:ui-deep": "node scripts/test-ui-deep.mjs https://axoncore.ir"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.0",

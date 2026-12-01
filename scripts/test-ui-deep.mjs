@@ -47,7 +47,7 @@ async function launchBrowser() {
 
 (async () => {
   const startedAt = Date.now();
-  console.log(`\n🔍 شروع تست عمیق مرورگر واقعی (تمام صفحات عمومی و ۲۴ ماژول پنل مدیریت) روی ${BASE_URL} ...\n`);
+  console.log(`\n🔍 شروع تست عمیق مرورگر واقعی (تمام صفحات عمومی، صفحه کالا و ۲۴ ماژول پنل مدیریت) روی ${BASE_URL} ...\n`);
 
   if (!ADMIN_PASS) {
     console.error(
@@ -90,6 +90,9 @@ async function launchBrowser() {
       }
     });
 
+    // ═══════════════════════════════════════════════════════════
+    // بخش ۱: بررسی تمام صفحات عمومی فروشگاه در مرورگر واقعی
+    // ═══════════════════════════════════════════════════════════
     console.log("━━━ بخش ۱: رندر و سلامت صفحات عمومی فروشگاه ━━━");
 
     await runStep("۱. رندر صفحات /about، /track، /account و /login بدون خطای Runtime", async () => {
@@ -113,12 +116,34 @@ async function launchBrowser() {
       return "هر ۴ صفحه عمومی با موفقیت کامل و بدون خطای کنسول رندر شدند";
     });
 
-    await runStep("۲. باز کردن مجله وبلاگ (/blog) و رادار اخبار (/news) و ورود به صفحه داخلی", async () => {
+    await runStep("۲. باز کردن صفحه اختصاصی کالا (/products/[id])، مجله وبلاگ (/blog) و رادار اخبار (/news)", async () => {
+      // ۱) بررسی صفحه اختصاصی اولین محصول کاتالوگ
+      const prodsRes = await fetch(`${BASE_URL}/api/products`).then((r) => r.json()).catch(() => ({}));
+      const prodList = Array.isArray(prodsRes?.data)
+        ? prodsRes.data
+        : Array.isArray(prodsRes?.products)
+        ? prodsRes.products
+        : [];
+      let visitedProduct = false;
+      if (prodList.length > 0 && prodList[0].id) {
+        pageErrors.length = 0;
+        const pRes = await page.goto(`${BASE_URL}/products/${encodeURIComponent(prodList[0].id)}`, {
+          waitUntil: "domcontentloaded",
+          timeout: 45000,
+        });
+        await page.waitForTimeout(1200);
+        if (!pRes || pRes.status() >= 500 || pageErrors.length > 0) {
+          throw new Error(`خطا در رندر صفحه جزئیات کالا: ${pageErrors[0] || pRes?.status()}`);
+        }
+        visitedProduct = true;
+      }
+
+      // ۲) بررسی مجله وبلاگ
       await page.goto(`${BASE_URL}/blog`, {
         waitUntil: "domcontentloaded",
         timeout: 45000,
       });
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1000);
       const blogLink = page.locator('a[href^="/blog/"]').first();
       let visitedBlogDetail = false;
       if ((await blogLink.count()) > 0) {
@@ -133,11 +158,12 @@ async function launchBrowser() {
         }
       }
 
+      // ۳) بررسی رادار اخبار
       await page.goto(`${BASE_URL}/news`, {
         waitUntil: "domcontentloaded",
         timeout: 45000,
       });
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1000);
       const newsLink = page.locator('a[href^="/news/"]').first();
       let visitedNewsDetail = false;
       if ((await newsLink.count()) > 0) {
@@ -152,7 +178,7 @@ async function launchBrowser() {
         }
       }
 
-      return `آرشیو و صفحات داخلی باز شدند (مقاله داخلی: ${visitedBlogDetail ? "✓" : "ندارد"} • خبر داخلی: ${visitedNewsDetail ? "✓" : "ندارد"})`;
+      return `صفحات داینامیک بررسی شدند (جزئیات کالا: ${visitedProduct ? "✓" : "ندارد"} • مقاله: ${visitedBlogDetail ? "✓" : "ندارد"} • خبر: ${visitedNewsDetail ? "✓" : "ندارد"})`;
     });
 
     await runStep("۳. پر کردن و ارسال واقعی فرم تماس با ما (/contact) در مرورگر", async () => {
@@ -160,32 +186,49 @@ async function launchBrowser() {
         waitUntil: "domcontentloaded",
         timeout: 45000,
       });
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(1200);
 
       const marker = `UI_CONTACT_${Date.now().toString().slice(-6)}`;
-      const inputs = page.locator("form input:not([type='hidden'])");
-      const textarea = page.locator("form textarea").first();
+      const contactForm = page
+        .locator("form")
+        .filter({ has: page.locator('input[type="tel"]') })
+        .first();
 
-      if ((await inputs.count()) < 2 || (await textarea.count()) === 0) {
-        throw new Error("فیلدهای فرم تماس در صفحه /contact یافت نشدند");
+      if ((await contactForm.count()) === 0) {
+        throw new Error("فرم ارسال تیکت در صفحه /contact یافت نشد");
       }
 
-      await inputs.nth(0).fill("تست مرورگر کاربر");
-      await inputs.nth(1).fill("09120005544");
-      if ((await inputs.count()) >= 3) {
-        await inputs.nth(2).fill("بررسی عملکرد فرم تماس");
+      const textInputs = contactForm.locator('input[type="text"]');
+      const phoneInput = contactForm.locator('input[type="tel"]').first();
+      const textarea = contactForm.locator("textarea").first();
+
+      await textInputs.nth(0).fill("تست مرورگر کاربر");
+      await phoneInput.fill("09120005544");
+      if ((await textInputs.count()) >= 2) {
+        await textInputs.nth(1).fill("بررسی عملکرد فرم تماس");
       }
       await textarea.fill(`پیام تست گرافیکی مرورگر (${marker})`);
 
-      const submitBtn = page.locator('form button[type="submit"]').first();
+      const submitBtn = contactForm.locator('button[type="submit"]').first();
+      const responsePromise = page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/contact") &&
+          res.request().method() === "POST",
+        { timeout: 25000 }
+      );
+
       await submitBtn.click();
-      await page.waitForTimeout(2500);
+      const apiRes = await responsePromise;
+      await page.waitForTimeout(800);
 
       const pageContent = await page.evaluate(() => document.body.innerText || "");
-      if (!pageContent.includes("موفقیت") && !pageContent.includes("ثبت شد")) {
-        throw new Error("پیام تایید ثبت فرم تماس در رابط کاربری نمایش داده نشد");
+      if (!apiRes.ok() || !pageContent.includes("تیکت شما با موفقیت ثبت شد")) {
+        throw new Error(
+          `تاییدیه ثبت تیکت نمایش داده نشد (HTTP ${apiRes.status()})`
+        );
       }
 
+      // پاکسازی پیام آزمایشی از دیتابیس از طریق API ادمین
       const loginRes = await fetch(`${BASE_URL}/api/admin/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -209,9 +252,12 @@ async function launchBrowser() {
         }
       }
 
-      return "فرم تماس در مرورگر با موفقیت ارسال، تایید و سپس از دیتابیس پاکسازی شد";
+      return "فرم تماس در مرورگر واقعی ارسال شد، پیام «تیکت شما با موفقیت ثبت شد» نمایش یافت و رکورد پاکسازی شد";
     });
 
+    // ═══════════════════════════════════════════════════════════
+    // بخش ۲: بررسی تمام ۲۴ ماژول پنل مدیریت در مرورگر واقعی
+    // ═══════════════════════════════════════════════════════════
     console.log("\n━━━ بخش ۲: باز کردن و بررسی تک‌تک ۲۴ ماژول پنل مدیریت ━━━");
 
     await runStep("۴. ورود گرافیکی به پنل مدیریت و بررسی سلامت ۱۱ ماژول اول (فروش، انبار و مشتریان)", async () => {

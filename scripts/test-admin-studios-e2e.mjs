@@ -45,6 +45,28 @@ async function launchBrowser() {
   throw new Error("مرورگر Edge یا Chrome روی سیستم یافت نشد.");
 }
 
+async function gotoSafe(page, url, retries = 3) {
+  let lastErr;
+  for (let i = 1; i <= retries; i++) {
+    try {
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) await page.waitForTimeout(1500 * i);
+    }
+  }
+  throw lastErr;
+}
+
+async function dismissHeaderOverlay(page) {
+  const headerModalClose = page.locator("header div.fixed button").filter({ hasText: "✕" }).first();
+  if ((await headerModalClose.count()) > 0) {
+    await headerModalClose.click({ force: true }).catch(() => {});
+    await page.waitForTimeout(200);
+  }
+}
+
 (async () => {
   const startedAt = Date.now();
   console.log(`\n🎛️ شروع تست جامع تعاملی تمام استودیوها و زیرتب‌های پنل مدیریت روی ${BASE_URL} ...\n`);
@@ -108,17 +130,14 @@ async function launchBrowser() {
     }
 
     // ورود گرافیکی به پنل مدیریت
-    await page.goto(`${BASE_URL}/admin/login`, {
-      waitUntil: "domcontentloaded",
-      timeout: 45000,
-    });
+    await gotoSafe(page, `${BASE_URL}/admin/login`);
     await page.waitForTimeout(800);
     await page.locator('input[type="text"], input[name="username"]').first().fill(ADMIN_USER);
     await page.locator('input[type="password"]').first().fill(ADMIN_PASS);
     await page.locator('button[type="submit"]').first().click();
-    await page.waitForURL("**/admin/dashboard**", { timeout: 25000 });
+    await page.waitForURL("**/admin/dashboard**", { timeout: 30000 });
 
-    const mainArea = page.locator("main");
+    const workspace = page.locator("#axon-admin-main-workspace");
 
     // ═══════════════════════════════════════════════════════════
     // ۱. استودیوی هوش مصنوعی (/admin/ai)
@@ -126,23 +145,24 @@ async function launchBrowser() {
     await runStudioTest("۱. استودیوی هوش مصنوعی (/admin/ai): تمام ۴ تب، ماتریس بازار، استراتژی رشد و کالبدشکافی 3D", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/ai`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/ai`);
+      await workspace.locator("button").first().waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
-      const marketInput = mainArea.locator('input[type="text"]').first();
+      // تست جستجوی ماتریس بازار
+      const marketInput = workspace.locator("input").first();
       if ((await marketInput.count()) > 0) {
         await marketInput.fill("آیفون");
-        const marketBtn = mainArea.locator("button").filter({ hasText: /مقایسه|جستجو|استعلام/ }).first();
+        await dismissHeaderOverlay(page);
+        const marketBtn = workspace.locator("button").filter({ hasText: /مقایسه|جستجو|استعلام/ }).first();
         if ((await marketBtn.count()) > 0) {
           await marketBtn.click();
-          await page.waitForTimeout(1200);
+          await page.waitForTimeout(1000);
         }
       }
 
-      const growthBtn = mainArea.locator("button").filter({ hasText: /تولید برنامه|استراتژی رشد/ }).first();
+      // کلیک روی دکمه تولید برنامه رشد (نه دکمه تب اول!)
+      const growthBtn = workspace.locator("button").filter({ hasText: /تولید برنامه/ }).first();
       if ((await growthBtn.count()) > 0) {
         const growthWait = page
           .waitForResponse(
@@ -152,23 +172,22 @@ async function launchBrowser() {
           .catch(() => null);
         await growthBtn.click();
         await growthWait;
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(600);
       }
 
-      const seoTab = mainArea.locator("button").filter({ hasText: /سئو|SEO/ }).first();
+      // تب سئو
+      const seoTab = workspace.locator("button").filter({ hasText: /سئو|SEO/ }).first();
       if ((await seoTab.count()) > 0) {
         await seoTab.click();
-        await page.waitForTimeout(1000);
+        await page.waitForTimeout(900);
       }
 
-      const teardownTab = mainArea.locator("button").filter({ hasText: /کالبدشکافی|Teardown/ }).first();
+      // تب کالبدشکافی 3D
+      const teardownTab = workspace.locator("button").filter({ hasText: /کالبدشکافی/ }).first();
       if ((await teardownTab.count()) > 0) {
         await teardownTab.click();
-        await page.waitForTimeout(900);
-        const genTeardownBtn = mainArea
-          .locator("button")
-          .filter({ hasText: /تولید کالبدشکافی|شروع آنالیز|کالبدشکافی/ })
-          .last();
+        await page.waitForTimeout(800);
+        const genTeardownBtn = workspace.locator("button").filter({ hasText: /تولید کالبدشکافی|شروع آنالیز|کالبدشکافی/ }).last();
         if ((await genTeardownBtn.count()) > 0 && (await genTeardownBtn.isEnabled())) {
           const tdWait = page
             .waitForResponse(
@@ -178,14 +197,15 @@ async function launchBrowser() {
             .catch(() => null);
           await genTeardownBtn.click();
           await tdWait;
-          await page.waitForTimeout(700);
+          await page.waitForTimeout(600);
         }
       }
 
-      const apiKeyTab = mainArea.locator("button").filter({ hasText: /کلید API|API Key/ }).first();
+      // تب تنظیمات کلید API
+      const apiKeyTab = workspace.locator("button").filter({ hasText: /کلید API|API Key/ }).first();
       if ((await apiKeyTab.count()) > 0) {
         await apiKeyTab.click();
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(600);
       }
 
       assertCleanRuntime("استودیوی هوش مصنوعی");
@@ -198,17 +218,15 @@ async function launchBrowser() {
     await runStudioTest("۲. استودیوی سئو (/admin/seo): ۴ تب، پیش‌نمایش SERP و ثبت/حذف ریدایرکت ۳۰۱ در دیتابیس", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/seo`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/seo`);
+      await workspace.locator("button").first().waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
-      const metaTab = mainArea.locator("button").filter({ hasText: /ویرایشگر متا/ }).first();
+      const metaTab = workspace.locator("button").filter({ hasText: /ویرایشگر متا/ }).first();
       if ((await metaTab.count()) > 0) {
         await metaTab.click();
-        await page.waitForTimeout(900);
-        const editMetaBtn = mainArea.locator("button").filter({ hasText: /ویرایش/ }).first();
+        await page.waitForTimeout(800);
+        const editMetaBtn = workspace.locator("button").filter({ hasText: /ویرایش/ }).first();
         if ((await editMetaBtn.count()) > 0) {
           await editMetaBtn.click();
           await page.waitForTimeout(500);
@@ -219,24 +237,25 @@ async function launchBrowser() {
         }
       }
 
-      const techTab = mainArea.locator("button").filter({ hasText: /سئوی فنی|ریدایرکت/ }).first();
+      const techTab = workspace.locator("button").filter({ hasText: /سئوی فنی|ریدایرکت/ }).first();
       if ((await techTab.count()) > 0) {
         await techTab.click();
-        await page.waitForTimeout(900);
+        await page.waitForTimeout(800);
 
         const tempFrom = `/e2e-temp-redirect-${Date.now().toString().slice(-5)}`;
-        const fromInput = mainArea.locator('input[placeholder*="/old"], input[placeholder*="مبدا"]').first();
-        const toInput = mainArea.locator('input[placeholder*="/new"], input[placeholder*="مقصد"]').first();
+        const fromInput = workspace.locator('input[placeholder*="/old"], input[placeholder*="مبدا"]').first();
+        const toInput = workspace.locator('input[placeholder*="/new"], input[placeholder*="مقصد"]').first();
 
         if ((await fromInput.count()) > 0 && (await toInput.count()) > 0) {
           await fromInput.fill(tempFrom);
           await toInput.fill("/products");
-          const addRuleBtn = mainArea.locator("button").filter({ hasText: /افزودن قانون|افزودن ریدایرکت/ }).first();
+          await dismissHeaderOverlay(page);
+          const addRuleBtn = workspace.locator("button").filter({ hasText: /افزودن قانون|افزودن ریدایرکت/ }).first();
           if ((await addRuleBtn.count()) > 0) {
             await addRuleBtn.click();
             await page.waitForTimeout(400);
 
-            const saveTechBtn = mainArea.locator('form button[type="submit"]').first();
+            const saveTechBtn = workspace.locator('form button[type="submit"]').first();
             const saveWait = page
               .waitForResponse(
                 (r) => r.url().includes("/api/admin/seo-audit") && r.request().method() === "POST",
@@ -245,13 +264,13 @@ async function launchBrowser() {
               .catch(() => null);
             await saveTechBtn.click();
             await saveWait;
-            await page.waitForTimeout(700);
+            await page.waitForTimeout(600);
 
-            const ruleRow = mainArea.locator("div, tr, li").filter({ hasText: tempFrom }).first();
+            const ruleRow = workspace.locator("div, tr, li").filter({ hasText: tempFrom }).first();
             const delRuleBtn = ruleRow.locator("button").first();
             if ((await delRuleBtn.count()) > 0) {
               await delRuleBtn.click();
-              await page.waitForTimeout(400);
+              await page.waitForTimeout(300);
               const saveCleanWait = page
                 .waitForResponse(
                   (r) => r.url().includes("/api/admin/seo-audit") && r.request().method() === "POST",
@@ -266,10 +285,10 @@ async function launchBrowser() {
         }
       }
 
-      const autoTab = mainArea.locator("button").filter({ hasText: /اتوپایلوت/ }).first();
+      const autoTab = workspace.locator("button").filter({ hasText: /اتوپایلوت/ }).first();
       if ((await autoTab.count()) > 0) {
         await autoTab.click();
-        await page.waitForTimeout(900);
+        await page.waitForTimeout(800);
       }
 
       assertCleanRuntime("استودیوی سئو");
@@ -282,14 +301,10 @@ async function launchBrowser() {
     await runStudioTest("۳. استودیوهای ویترین، صفحه‌ساز و استایل: تمام ۵ زیرتب و ذخیره در دیتابیس", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/appearance`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
-
-      // بستن هرگونه مودال احتمالی در شروع
-      await page.keyboard.press("Escape").catch(() => {});
+      await gotoSafe(page, `${BASE_URL}/admin/appearance`);
+      const saveStudioBtn = workspace.locator("button").filter({ hasText: "💾 ذخیره و انتشار آنی در کل سایت" }).first();
+      await saveStudioBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
       const exactTabLabels = [
         "🏛 ۲. فوتر، سایز لوگو و لینک‌ها",
@@ -300,54 +315,45 @@ async function launchBrowser() {
       ];
 
       for (const lbl of exactTabLabels) {
-        const tabBtn = mainArea.locator("button").filter({ hasText: lbl }).first();
+        await dismissHeaderOverlay(page);
+        const tabBtn = workspace.locator("button").filter({ hasText: lbl }).first();
         if ((await tabBtn.count()) > 0) {
           await tabBtn.click();
-          await page.waitForTimeout(800);
+          await page.waitForTimeout(700);
         }
       }
 
-      // ذخیره تنظیمات استودیوی ظاهر در دیتابیس
-      const saveStudioBtn = mainArea
-        .locator("button")
-        .filter({ hasText: "💾 ذخیره و انتشار آنی در کل سایت" })
-        .first();
-      if ((await saveStudioBtn.count()) > 0) {
-        const tbWait = page
-          .waitForResponse(
-            (r) => r.url().includes("/api/theme-builder") && r.request().method() === "POST",
-            { timeout: 25000 }
-          )
-          .catch(() => null);
-        await saveStudioBtn.click();
-        const tbRes = await tbWait;
-        if (!tbRes || !tbRes.ok()) {
-          throw new Error(`خطا در ذخیره استودیوی ویترین: HTTP ${tbRes?.status() || "TIMEOUT"}`);
-        }
-        await page.waitForTimeout(700);
+      const tbWait = page
+        .waitForResponse(
+          (r) => r.url().includes("/api/theme-builder") && r.request().method() === "POST",
+          { timeout: 25000 }
+        )
+        .catch(() => null);
+      await saveStudioBtn.click();
+      const tbRes = await tbWait;
+      if (!tbRes || !tbRes.ok()) {
+        throw new Error(`خطا در ذخیره استودیوی ویترین: HTTP ${tbRes?.status() || "TIMEOUT"}`);
       }
+      await page.waitForTimeout(600);
 
-      // بررسی استودیوی پس‌زمینه و استایل (/admin/styles)
-      await page.goto(`${BASE_URL}/admin/styles`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1200);
-      const saveBgBtn = mainArea.locator('form button[type="submit"], button').filter({ hasText: /ذخیره/ }).first();
-      if ((await saveBgBtn.count()) > 0) {
-        const bgWait = page
-          .waitForResponse(
-            (r) => r.url().includes("/api/theme-builder") && r.request().method() === "POST",
-            { timeout: 25000 }
-          )
-          .catch(() => null);
-        await saveBgBtn.click();
-        const bgRes = await bgWait;
-        if (!bgRes || !bgRes.ok()) {
-          throw new Error(`خطا در ذخیره استودیوی پس‌زمینه: HTTP ${bgRes?.status() || "TIMEOUT"}`);
-        }
-        await page.waitForTimeout(600);
+      // استودیوی پس‌زمینه و استایل (/admin/styles)
+      await gotoSafe(page, `${BASE_URL}/admin/styles`);
+      const saveBgBtn = workspace.locator('form button[type="submit"], button').filter({ hasText: /ذخیره/ }).first();
+      await saveBgBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
+
+      const bgWait = page
+        .waitForResponse(
+          (r) => r.url().includes("/api/theme-builder") && r.request().method() === "POST",
+          { timeout: 25000 }
+        )
+        .catch(() => null);
+      await saveBgBtn.click();
+      const bgRes = await bgWait;
+      if (!bgRes || !bgRes.ok()) {
+        throw new Error(`خطا در ذخیره استودیوی پس‌زمینه: HTTP ${bgRes?.status() || "TIMEOUT"}`);
       }
+      await page.waitForTimeout(500);
 
       assertCleanRuntime("استودیوی ویترین و استایل");
       return "هر ۵ زیرتب استودیوی ظاهر و صفحه‌ساز + ذخیره در دیتابیس (/api/theme-builder) تایید شدند";
@@ -359,35 +365,34 @@ async function launchBrowser() {
     await runStudioTest("۴. استودیوی محصولات (/admin/products): تب‌های مودال، ساخت کالا، قیمت گروهی و حذف", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/products`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/products`);
+
+      // صبر برای پایان لودینگ کاتالوگ محصولات
+      const bulkModeBtn = workspace.locator("button").filter({ hasText: "حذف گروهی" }).first();
+      await bulkModeBtn.waitFor({ state: "visible", timeout: 30000 });
+      await dismissHeaderOverlay(page);
 
       const tag = Date.now().toString().slice(-6);
       const uiProdTitle = `محصول تست UI ${tag}`;
       const uiProdCat = `__UI_CAT_${tag}__`;
 
-      const addProdBtn = mainArea.locator("button").filter({ hasText: /افزودن محصول|کالای جدید/ }).first();
-      if ((await addProdBtn.count()) === 0) {
-        throw new Error("دکمه افزودن محصول در /admin/products یافت نشد");
-      }
+      // دکمه افزودن محصول دقیقاً دکمه قبلی «حذف گروهی» در نوار ابزار است
+      const addProdBtn = bulkModeBtn.locator("xpath=preceding-sibling::button[1]");
       await addProdBtn.click();
       await page.waitForTimeout(600);
 
-      const modalBox = page.locator("div.fixed").last();
+      const modalBox = workspace.locator("div.fixed.inset-0.z-50").last();
 
       // جابه‌جایی بین تب‌های داخل مودال کالا
       const imgTab = modalBox.locator("button").filter({ hasText: "🖼️ تصاویر" }).first();
       if ((await imgTab.count()) > 0) {
         await imgTab.click();
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(350);
       }
       const basicTab = modalBox.locator("button").filter({ hasText: "📋 اطلاعات پایه" }).first();
       if ((await basicTab.count()) > 0) {
         await basicTab.click();
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(350);
       }
 
       // پر کردن فیلدهای دقیق مودال
@@ -415,11 +420,14 @@ async function launchBrowser() {
       await page.waitForTimeout(1200);
 
       // تست تغییر قیمت گروهی (BulkPriceStockStudio) روی دسته‌بندی آزمایشی
-      const bulkCatSelect = mainArea.locator("select").filter({ has: page.locator(`option[value="${uiProdCat}"]`) }).first();
+      const bulkCatSelect = workspace
+        .locator("select")
+        .filter({ has: page.locator(`option[value="${uiProdCat}"]`) })
+        .first();
       if ((await bulkCatSelect.count()) > 0) {
         await bulkCatSelect.selectOption(uiProdCat);
         await page.waitForTimeout(300);
-        const applyBulkBtn = mainArea.locator("button").filter({ hasText: /اعمال تغییرات|اجرای عملیات/ }).first();
+        const applyBulkBtn = workspace.locator("button").filter({ hasText: /اعمال تغییرات|اجرای عملیات/ }).first();
         if ((await applyBulkBtn.count()) > 0) {
           const bulkWait = page
             .waitForResponse(
@@ -429,27 +437,25 @@ async function launchBrowser() {
             .catch(() => null);
           await applyBulkBtn.click();
           await bulkWait;
-          await page.waitForTimeout(800);
+          await page.waitForTimeout(700);
         }
       }
 
       // تست حالت حذف گروهی
-      const bulkModeBtn = mainArea.locator("button").filter({ hasText: "حذف گروهی" }).first();
-      if ((await bulkModeBtn.count()) > 0) {
-        await bulkModeBtn.click();
-        await page.waitForTimeout(350);
-        await bulkModeBtn.click();
-        await page.waitForTimeout(350);
-      }
+      await bulkModeBtn.click();
+      await page.waitForTimeout(350);
+      await bulkModeBtn.click();
+      await page.waitForTimeout(350);
 
       // جستجو و حذف کامل کالای آزمایشی
-      const searchBox = mainArea.locator('input[placeholder*="جستجو"]').first();
+      const searchBox = workspace.locator('input[placeholder*="جستجو"]').first();
       if ((await searchBox.count()) > 0) {
         await searchBox.fill(uiProdTitle);
-        await page.waitForTimeout(800);
+        await dismissHeaderOverlay(page);
+        await page.waitForTimeout(700);
       }
 
-      const card = mainArea.locator("div, tr").filter({ hasText: uiProdTitle }).first();
+      const card = workspace.locator("div, tr").filter({ hasText: uiProdTitle }).first();
       const delBtn = card.locator("button").filter({ hasText: /حذف|🗑️/ }).last();
       if ((await delBtn.count()) > 0) {
         await delBtn.click();
@@ -464,7 +470,7 @@ async function launchBrowser() {
             .catch(() => null);
           await confirmDelBtn.click();
           await delWait;
-          await page.waitForTimeout(800);
+          await page.waitForTimeout(700);
         }
       }
 
@@ -478,29 +484,21 @@ async function launchBrowser() {
     await runStudioTest("۵. استودیوی کدهای تخفیف (/admin/coupons): ساخت کوپن، تغییر وضعیت، پریست تاریخ و حذف", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/coupons`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/coupons`);
+
+      const openCreateBtn = workspace.locator("button").filter({ hasText: "ایجاد کوپن زمان‌دار جدید" }).first();
+      await openCreateBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
       const couponCode = `E2E${Date.now().toString().slice(-5)}`;
-      const openCreateBtn = mainArea
-        .locator("button")
-        .filter({ hasText: "ایجاد کوپن زمان‌دار جدید" })
-        .first();
-      if ((await openCreateBtn.count()) === 0) {
-        throw new Error("دکمه ایجاد کوپن زمان‌دار جدید یافت نشد");
-      }
       await openCreateBtn.click();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(500);
 
       const modal = page.locator("div.fixed").last();
       await modal.locator('input[type="text"]').first().fill(couponCode);
       const valInput = modal.locator('input[type="number"]').first();
       if ((await valInput.count()) > 0) await valInput.fill("15");
 
-      // تست دکمه پریست مدت اعتبار ۲۴ ساعته
       const presetBtn = modal.locator("button").filter({ hasText: /۲۴ ساعت/ }).first();
       if ((await presetBtn.count()) > 0) await presetBtn.click();
 
@@ -519,9 +517,9 @@ async function launchBrowser() {
       if (!postRes || !postRes.ok()) {
         throw new Error(`ثبت کوپن ناموفق: HTTP ${postRes?.status() || "TIMEOUT"}`);
       }
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1000);
 
-      const row = mainArea.locator("tr").filter({ hasText: couponCode }).first();
+      const row = workspace.locator("tr").filter({ hasText: couponCode }).first();
       if ((await row.count()) === 0) {
         throw new Error("کوپن جدید در جدول نمایش داده نشد");
       }
@@ -529,7 +527,7 @@ async function launchBrowser() {
       const toggleBtn = row.locator("button").filter({ hasText: /فعال|غیرفعال/ }).first();
       if ((await toggleBtn.count()) > 0) {
         await toggleBtn.click();
-        await page.waitForTimeout(800);
+        await page.waitForTimeout(700);
       }
 
       const delCouponBtn = row.locator("button").last();
@@ -542,7 +540,7 @@ async function launchBrowser() {
       await delCouponBtn.click();
       const delRes = await delWait;
       if (!delRes || !delRes.ok()) throw new Error("حذف کوپن آزمایشی ناموفق بود");
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(700);
 
       assertCleanRuntime("استودیوی تخفیف‌ها");
       return `کوپن ${couponCode} ایجاد، وضعیت آن تغییر داده شد و سپس به‌طور کامل حذف گردید`;
@@ -554,25 +552,18 @@ async function launchBrowser() {
     await runStudioTest("۶. استودیوی مشتریان و کیف پول (/admin/customers): ثبت مشتری، شارژ کیف پول و حذف", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/customers`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/customers`);
+
+      const newCustBtn = workspace.locator("button").filter({ hasText: "افزودن دستی مخاطب" }).first();
+      await newCustBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
       const tag = Date.now().toString().slice(-6);
       const custName = `مشتری تست UI ${tag}`;
       const custPhone = `09120${tag}`;
 
-      const newCustBtn = mainArea
-        .locator("button")
-        .filter({ hasText: "افزودن دستی مخاطب" })
-        .first();
-      if ((await newCustBtn.count()) === 0) {
-        throw new Error("دکمه افزودن دستی مخاطب یافت نشد");
-      }
       await newCustBtn.click();
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(500);
 
       const modal = page.locator("div.fixed").last();
       const inputs = modal.locator('input[type="text"], input[type="tel"]');
@@ -595,15 +586,16 @@ async function launchBrowser() {
       if (!crmRes || !crmRes.ok()) {
         throw new Error(`ثبت مشتری آزمایشی ناموفق: HTTP ${crmRes?.status() || "TIMEOUT"}`);
       }
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1000);
 
-      const searchInput = mainArea.locator('input[placeholder*="جستجو"]').first();
+      const searchInput = workspace.locator('input[placeholder*="جستجو"]').first();
       if ((await searchInput.count()) > 0) {
         await searchInput.fill(custPhone);
+        await dismissHeaderOverlay(page);
         await page.waitForTimeout(600);
       }
 
-      const row = mainArea.locator("tr").filter({ hasText: custPhone }).first();
+      const row = workspace.locator("tr").filter({ hasText: custPhone }).first();
       if ((await row.count()) === 0) {
         throw new Error("مشتری آزمایشی در جدول CRM یافت نشد");
       }
@@ -611,7 +603,7 @@ async function launchBrowser() {
       const walletBtn = row.locator("button").filter({ hasText: /کیف پول|💰/ }).first();
       if ((await walletBtn.count()) > 0) {
         await walletBtn.click();
-        await page.waitForTimeout(600);
+        await page.waitForTimeout(500);
         const wModal = page.locator("div.fixed").last();
         const wSubmit = wModal.locator('form button[type="submit"]').first();
         const wWait = page
@@ -622,7 +614,7 @@ async function launchBrowser() {
           .catch(() => null);
         await wSubmit.click();
         await wWait;
-        await page.waitForTimeout(900);
+        await page.waitForTimeout(800);
       }
 
       const delCustBtn = row.locator("button").last();
@@ -635,7 +627,7 @@ async function launchBrowser() {
       await delCustBtn.click();
       const delCrmRes = await delCrmWait;
       if (!delCrmRes || !delCrmRes.ok()) throw new Error("حذف مشتری آزمایشی ناموفق بود");
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(700);
 
       assertCleanRuntime("استودیوی مشتریان");
       return `مشتری ${custName} ایجاد شد، کیف پول شارژ گردید و سپس پاکسازی انجام شد`;
@@ -647,36 +639,33 @@ async function launchBrowser() {
     await runStudioTest("۷. استودیوی نقش‌ها (/admin/roles): ساخت ادمین آزمایشی، تغییر تم/دسترسی و حذف", async () => {
       pageErrors.length = 0;
       server500s.length = 0;
-      await page.goto(`${BASE_URL}/admin/roles`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/roles`);
+
+      const submitBtn = workspace
+        .locator('form button[type="submit"]')
+        .filter({ hasText: "💾 ثبت مدیر جدید و اعمال تم و محدودیت دسترسی" })
+        .first();
+      await submitBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
       const tag = Date.now().toString().slice(-5);
       const subUser = `e2e_viewer_${tag}`;
 
-      const form = mainArea.locator("form").first();
+      const form = workspace.locator("form").first();
       const textInputs = form.locator('input[type="text"]');
       const passInput = form.locator('input[type="password"]').first();
       const roleSelect = form.locator("select").first();
 
-      if ((await textInputs.count()) >= 2 && (await passInput.count()) > 0) {
-        await textInputs.nth(0).fill(subUser);
-        await textInputs.nth(1).fill(`ناظر آزمایشی ${tag}`);
-        await passInput.fill("Viewer@12345");
-        if ((await roleSelect.count()) > 0) {
-          await roleSelect.selectOption("viewer_reporter");
-        }
+      await textInputs.nth(0).fill(subUser);
+      await textInputs.nth(1).fill(`ناظر آزمایشی ${tag}`);
+      await passInput.fill("Viewer@12345");
+      if ((await roleSelect.count()) > 0) {
+        await roleSelect.selectOption("viewer_reporter");
       }
 
       const lightThemeBtn = form.locator("button").filter({ hasText: "تم روشن (Light Mode)" }).first();
       if ((await lightThemeBtn.count()) > 0) await lightThemeBtn.click();
 
-      const submitBtn = form
-        .locator('button[type="submit"]')
-        .filter({ hasText: "💾 ثبت مدیر جدید و اعمال تم و محدودیت دسترسی" })
-        .first();
       const createWait = page
         .waitForResponse(
           (r) => r.url().includes("/api/admin/users") && r.request().method() === "POST",
@@ -688,9 +677,9 @@ async function launchBrowser() {
       if (!createRes || !createRes.ok()) {
         throw new Error(`ایجاد ادمین آزمایشی ناموفق: HTTP ${createRes?.status() || "TIMEOUT"}`);
       }
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1000);
 
-      const userCard = mainArea.locator("div, tr").filter({ hasText: subUser }).first();
+      const userCard = workspace.locator("div, tr").filter({ hasText: subUser }).first();
       if ((await userCard.count()) === 0) {
         throw new Error("ادمین آزمایشی در لیست مدیران نمایش داده نشد");
       }
@@ -704,7 +693,7 @@ async function launchBrowser() {
       await delUserBtn.click();
       const delRes = await delWait;
       if (!delRes || !delRes.ok()) throw new Error("حذف ادمین آزمایشی ناموفق بود");
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(700);
 
       assertCleanRuntime("استودیوی نقش‌ها");
       return `مدیر آزمایشی ${subUser} با نقش بیننده و تم روشن ایجاد و سپس با موفقیت حذف شد`;
@@ -718,111 +707,92 @@ async function launchBrowser() {
       server500s.length = 0;
 
       // ۱) تنظیمات جامع
-      await page.goto(`${BASE_URL}/admin/settings`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
+      await gotoSafe(page, `${BASE_URL}/admin/settings`);
+      const saveSettingsBtn = workspace.locator('form button[type="submit"]').first();
+      await saveSettingsBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
 
-      const settingsTabs = mainArea.locator("button").filter({
+      const settingsTabs = workspace.locator("button").filter({
         hasText: /همه بخش‌ها|هویت|مالی|ارسال|امنیت|پیامک/,
       });
       const tabCount = await settingsTabs.count();
       for (let i = 0; i < tabCount; i++) {
         await settingsTabs.nth(i).click().catch(() => {});
-        await page.waitForTimeout(250);
+        await page.waitForTimeout(200);
       }
 
-      const saveSettingsBtn = mainArea.locator('form button[type="submit"]').first();
-      if ((await saveSettingsBtn.count()) > 0) {
-        const setWait = page
-          .waitForResponse(
-            (r) => r.url().includes("/api/admin/settings") && r.request().method() === "POST",
-            { timeout: 25000 }
-          )
-          .catch(() => null);
-        await saveSettingsBtn.click();
-        const setRes = await setWait;
-        if (!setRes || !setRes.ok()) {
-          throw new Error(`خطا در ذخیره تنظیمات: HTTP ${setRes?.status() || "TIMEOUT"}`);
-        }
-        await page.waitForTimeout(600);
+      const setWait = page
+        .waitForResponse(
+          (r) => r.url().includes("/api/admin/settings") && r.request().method() === "POST",
+          { timeout: 25000 }
+        )
+        .catch(() => null);
+      await saveSettingsBtn.click();
+      const setRes = await setWait;
+      if (!setRes || !setRes.ok()) {
+        throw new Error(`خطا در ذخیره تنظیمات: HTTP ${setRes?.status() || "TIMEOUT"}`);
       }
+      await page.waitForTimeout(500);
 
-      // ۲) بکاپ دیتابیس: ثبت بکاپ شماره‌دار جدید و حذف همان بکاپ آزمایشی
-      await page.goto(`${BASE_URL}/admin/backup`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
-
-      const createBackupBtn = mainArea
+      // ۲) بکاپ دیتابیس
+      await gotoSafe(page, `${BASE_URL}/admin/backup`);
+      const createBackupBtn = workspace
         .locator("button")
         .filter({ hasText: "➕ ثبت بکاپ شماره‌دار جدید" })
         .first();
-      if ((await createBackupBtn.count()) > 0) {
-        const bkWait = page
+      await createBackupBtn.waitFor({ state: "visible", timeout: 25000 });
+      await dismissHeaderOverlay(page);
+
+      const bkWait = page
+        .waitForResponse(
+          (r) => r.url().includes("/api/admin/backup") && r.request().method() === "POST",
+          { timeout: 25000 }
+        )
+        .catch(() => null);
+      await createBackupBtn.click();
+      const bkRes = await bkWait;
+      if (!bkRes || !bkRes.ok()) {
+        throw new Error(`خطا در ثبت بکاپ دستی: HTTP ${bkRes?.status() || "TIMEOUT"}`);
+      }
+      await page.waitForTimeout(1000);
+
+      const delLastBkBtn = workspace.locator("table button, div button").filter({ hasText: /حذف|🗑️/ }).first();
+      if ((await delLastBkBtn.count()) > 0) {
+        const delBkWait = page
           .waitForResponse(
-            (r) => r.url().includes("/api/admin/backup") && r.request().method() === "POST",
-            { timeout: 25000 }
+            (r) => r.url().includes("/api/admin/backup") && r.request().method() === "DELETE",
+            { timeout: 20000 }
           )
           .catch(() => null);
-        await createBackupBtn.click();
-        const bkRes = await bkWait;
-        if (!bkRes || !bkRes.ok()) {
-          throw new Error(`خطا در ثبت بکاپ دستی: HTTP ${bkRes?.status() || "TIMEOUT"}`);
-        }
-        await page.waitForTimeout(1200);
-
-        const delLastBkBtn = mainArea.locator("table button, div button").filter({ hasText: /حذف|🗑️/ }).first();
-        if ((await delLastBkBtn.count()) > 0) {
-          const delBkWait = page
-            .waitForResponse(
-              (r) => r.url().includes("/api/admin/backup") && r.request().method() === "DELETE",
-              { timeout: 20000 }
-            )
-            .catch(() => null);
-          await delLastBkBtn.click();
-          await delBkWait;
-          await page.waitForTimeout(600);
-        }
+        await delLastBkBtn.click();
+        await delBkWait;
+        await page.waitForTimeout(500);
       }
 
-      // ۳) مالی و انبار: کلیک روی تمام زیرتب‌های داخلی
-      await page.goto(`${BASE_URL}/admin/financial`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1500);
-      const finTabs = mainArea.locator("button").filter({
+      // ۳) مالی و انبار
+      await gotoSafe(page, `${BASE_URL}/admin/financial`);
+      await workspace.locator("button").first().waitFor({ state: "visible", timeout: 25000 });
+      const finTabs = workspace.locator("button").filter({
         hasText: /سفارش|انبار|حسابداری|گزارش|مشتری/,
       });
       const finTabCount = await finTabs.count();
       for (let i = 0; i < Math.min(finTabCount, 6); i++) {
         await finTabs.nth(i).click().catch(() => {});
-        await page.waitForTimeout(350);
+        await page.waitForTimeout(300);
       }
 
-      // ۴) مانیتورینگ و تغییر پین (تست اعتبارسنجی رمز ناهمسان بدون تغییر رمز اصلی)
-      await page.goto(`${BASE_URL}/admin/monitoring`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(900);
+      // ۴) مانیتورینگ و تغییر پین
+      await gotoSafe(page, `${BASE_URL}/admin/monitoring`);
+      await page.waitForTimeout(800);
 
-      await page.goto(`${BASE_URL}/admin/change-pin`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(900);
-      const pinInputs = mainArea.locator('input[type="password"]');
-      if ((await pinInputs.count()) >= 3) {
-        await pinInputs.nth(0).fill("wrong_current");
-        await pinInputs.nth(1).fill("NewPass123");
-        await pinInputs.nth(2).fill("Mismatch456");
-        await mainArea.locator('form button[type="submit"]').first().click();
-        await page.waitForTimeout(500);
-      }
+      await gotoSafe(page, `${BASE_URL}/admin/change-pin`);
+      const pinInputs = workspace.locator('input[type="password"]');
+      await pinInputs.first().waitFor({ state: "visible", timeout: 20000 });
+      await pinInputs.nth(0).fill("wrong_current");
+      await pinInputs.nth(1).fill("NewPass123");
+      await pinInputs.nth(2).fill("Mismatch456");
+      await workspace.locator('form button[type="submit"]').first().click();
+      await page.waitForTimeout(400);
 
       assertCleanRuntime("تنظیمات، بکاپ، مالی و تغییر پین");
       return "تمام تب‌های تنظیمات + چرخه ایجاد/حذف بکاپ + زیرتب‌های مالی + مانیتورینگ و اعتبارسنجی تغییر پین تایید شدند";

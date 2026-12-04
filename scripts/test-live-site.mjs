@@ -23,14 +23,21 @@ function loadLocalEnv() {
 
 const ENV = loadLocalEnv();
 
-async function fetchWithRetry(url, options = {}, retries = 3, timeoutMs = 45000) {
+async function fetchWithRetry(url, options = {}, retries = 4, timeoutMs = 45000) {
   let lastErr;
   for (let i = 1; i <= retries; i++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const startedAt = Date.now();
     try {
-      const res = await fetch(url, { ...options, signal: controller.signal });
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          Connection: "close",
+          ...(options.headers || {}),
+        },
+        signal: controller.signal,
+      });
       const bodyText = options.redirect === "manual" ? "" : await res.text();
       clearTimeout(timer);
       return {
@@ -47,7 +54,7 @@ async function fetchWithRetry(url, options = {}, retries = 3, timeoutMs = 45000)
       clearTimeout(timer);
       lastErr = err;
       if (i < retries) {
-        await new Promise((r) => setTimeout(r, 1500 * i));
+        await new Promise((r) => setTimeout(r, 1200 * i));
       }
     }
   }
@@ -72,7 +79,7 @@ const sharedContext = {
 
 const testGroups = [
   {
-    group: "لایه ۱: صفحات عمومی، سئو فنی، PWA و مدیریت خطا",
+    group: "لایه ۱: صفحات عمومی، سئو فنی، SSR، PWA و مدیریت خطا",
     tests: [
       {
         name: "۱. صفحه اصلی، اسکیمای JSON-LD و هدرهای امنیتی",
@@ -173,13 +180,81 @@ const testGroups = [
           return "صفحات و کالاهای ناموجود به درستی خطای 404 برمی‌گردانند";
         },
       },
+      {
+        name: "۶. رندر سمت سرور (SSR)، متادیتای یکتا و اسکیماهای صفحات محتوایی",
+        run: async () => {
+          const targets = [
+            { path: "/blog", schema: "Blog", requireSsrItems: true },
+            { path: "/products", schema: "CollectionPage", requireSsrItems: true },
+            { path: "/news", schema: "CollectionPage", requireSsrItems: true },
+            { path: "/about", schema: null, requireSsrItems: false },
+            { path: "/contact", schema: null, requireSsrItems: false },
+          ];
+          const seenTitles = new Set();
+
+          for (const item of targets) {
+            const res = await fetchWithRetry(`${BASE_URL}${item.path}?t=${Date.now()}`, {
+              headers: { "User-Agent": "Googlebot/2.1" },
+            });
+            if (res.status !== 200) {
+              throw new Error(`خطا در دریافت ${item.path}: HTTP ${res.status}`);
+            }
+            const titleMatch = res.bodyText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            const title = titleMatch ? titleMatch[1].trim() : "";
+            if (!title) {
+              throw new Error(`تگ <title> در ${item.path} خالی است`);
+            }
+            if (seenTitles.has(title)) {
+              throw new Error(`عنوان تکراری در ${item.path}: ${title}`);
+            }
+            seenTitles.add(title);
+
+            const hasDesc =
+              /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{15,}["']/i.test(
+                res.bodyText
+              ) ||
+              /<meta[^>]+content=["'][^"']{15,}["'][^>]+name=["']description["']/i.test(
+                res.bodyText
+              );
+            if (!hasDesc) {
+              throw new Error(`متا دسکریپشن در ${item.path} یافت نشد`);
+            }
+
+            const hasCanonical =
+              /<link[^>]+rel=["']canonical["'][^>]+href=["']https?:\/\/[^"']+["']/i.test(
+                res.bodyText
+              );
+            if (!hasCanonical) {
+              throw new Error(`لینک Canonical در ${item.path} یافت نشد`);
+            }
+
+            if (item.schema) {
+              const hasSchema =
+                res.bodyText.includes(`"@type":"${item.schema}"`) ||
+                res.bodyText.includes(`"@type": "${item.schema}"`);
+              if (!hasSchema) {
+                throw new Error(`اسکیمای ${item.schema} در ${item.path} یافت نشد`);
+              }
+            }
+
+            if (item.requireSsrItems) {
+              const hasItems = /<h[23][^>]*>[\s\S]*?<\/h[23]>/i.test(res.bodyText);
+              if (!hasItems) {
+                throw new Error(`محتوای SSR در ${item.path} برای ربات گوگل رندر نشده است`);
+              }
+            }
+          }
+
+          return "هر ۵ صفحه دارای عنوان یکتا، متا دسکریپشن، Canonical، اسکیما و خروجی SSR هستند";
+        },
+      },
     ],
   },
   {
     group: "لایه ۲: کاتالوگ، محتوا و مسیرهای پویا",
     tests: [
       {
-        name: "۶. API کاتالوگ محصولات و مخفی‌سازی قیمت خرید عمده",
+        name: "۷. API کاتالوگ محصولات و مخفی‌سازی قیمت خرید عمده",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/products?t=${Date.now()}`);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -197,7 +272,7 @@ const testGroups = [
         },
       },
       {
-        name: "۷. رندر صفحه تک‌محصول (/products/[id]) و سیستم نظرات",
+        name: "۸. رندر صفحه تک‌محصول (/products/[id]) و سیستم نظرات",
         run: async () => {
           if (!sharedContext.sampleProductId) return "محصولی یافت نشد (رد شد)";
           const [pageRes, revRes] = await Promise.all([
@@ -215,7 +290,7 @@ const testGroups = [
         },
       },
       {
-        name: "۸. API دسته‌بندی‌ها، بنرها، کوپن‌ها، تنظیمات و استودیوی ظاهر",
+        name: "۹. API دسته‌بندی‌ها، بنرها، کوپن‌ها، تنظیمات و استودیوی ظاهر",
         run: async () => {
           const endpoints = [
             "/api/categories",
@@ -235,7 +310,7 @@ const testGroups = [
         },
       },
       {
-        name: "۹. مجله تخصصی (/api/blogs) و صفحه مقاله پویا (/blog/[id])",
+        name: "۱۰. مجله تخصصی (/api/blogs) و صفحه مقاله پویا (/blog/[id])",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/blogs?published=true`);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -250,7 +325,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۰. رادار اخبار فناوری (/api/news) و صفحه خبر پویا (/news/[slug])",
+        name: "۱۱. رادار اخبار فناوری (/api/news) و صفحه خبر پویا (/news/[slug])",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/news`);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -271,7 +346,7 @@ const testGroups = [
     group: "لایه ۳: موتور ترب (Torob) و هوش مصنوعی",
     tests: [
       {
-        name: "۱۱. فید رسمی ترب (لیست محصولات + استعلام تکی page_uniques)",
+        name: "۱۲. فید رسمی ترب (لیست محصولات + استعلام تکی page_uniques)",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/torob`);
           const json = res.json();
@@ -293,7 +368,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۲. چت دستیار هوشمند عمومی و مسدودسازی ذخیره کلید بدون لاگین",
+        name: "۱۳. چت دستیار هوشمند عمومی و مسدودسازی ذخیره کلید بدون لاگین",
         run: async () => {
           const [chatRes, hackKeyRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/ai-assistant`, {
@@ -322,7 +397,7 @@ const testGroups = [
     group: "لایه ۴: دیوار آتش امنیتی، کنترل دسترسی و ضدنفوذ",
     tests: [
       {
-        name: "۱۳. سد ضدنفوذ SSRF در پروکسی رسانه (/api/media-proxy)",
+        name: "۱۴. سد ضدنفوذ SSRF در پروکسی رسانه (/api/media-proxy)",
         run: async () => {
           const blockedTargets = [
             "http://127.0.0.1:8080/secret",
@@ -342,7 +417,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۴. محافظت Middleware از تمام مسیرهای پنل مدیریت بدون ورود",
+        name: "۱۵. محافظت Middleware از تمام مسیرهای پنل مدیریت بدون ورود",
         run: async () => {
           const adminRoutes = [
             "/admin",
@@ -362,7 +437,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۵. قفل دسترسی غیرمجاز روی ۱۰ API حساس مدیریت و حسابداری",
+        name: "۱۶. قفل دسترسی غیرمجاز روی ۱۰ API حساس مدیریت و حسابداری",
         run: async () => {
           const protectedGetApis = [
             "/api/admin/orders",
@@ -385,7 +460,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۶. مسدودسازی تغییر تنظیمات، رمز مدیر و کرون‌جاب‌ها بدون مجوز",
+        name: "۱۷. مسدودسازی تغییر تنظیمات، رمز مدیر و کرون‌جاب‌ها بدون مجوز",
         run: async () => {
           const [setRes, pinRes, cronRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/admin/settings`, {
@@ -418,7 +493,7 @@ const testGroups = [
     group: "لایه ۵: جریان خرید، درگاه پرداخت، احراز هویت و پشتیبانی",
     tests: [
       {
-        name: "۱۷. سد امنیتی ثبت سفارش بدون تایید پیامکی (/api/checkout)",
+        name: "۱۸. سد امنیتی ثبت سفارش بدون تایید پیامکی (/api/checkout)",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/checkout`, {
             method: "POST",
@@ -433,7 +508,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۸. اعتبارسنجی درگاه زرین‌پال، کوپن، رهگیری سفارش و کیف پول",
+        name: "۱۹. اعتبارسنجی درگاه زرین‌پال، کوپن، رهگیری سفارش و کیف پول",
         run: async () => {
           const [reqRes, verRes, cpnRes, trkRes, walRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/payment/request`, {
@@ -473,7 +548,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۹. امنیت ورود کاربران، OTP، بازیابی رمز، چت زنده و فرم تماس",
+        name: "۲۰. امنیت ورود کاربران، OTP، بازیابی رمز، چت زنده و فرم تماس",
         run: async () => {
           const [otpRes, authRes, capRes, contactRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/send-otp`, {
@@ -517,7 +592,7 @@ const testGroups = [
     group: "لایه ۶: تست جامع داخلی پنل مدیریت (۲۳ صفحه + ۱۲ API مدیریتی)",
     tests: [
       {
-        name: "۲۰. ورود واقعی به پنل مدیریت از طریق /api/admin/login",
+        name: "۲۱. ورود واقعی به پنل مدیریت از طریق /api/admin/login",
         run: async () => {
           if (!sharedContext.adminPassword) {
             throw new Error(
@@ -541,10 +616,10 @@ const testGroups = [
         },
       },
       {
-        name: "۲۱. باز شدن تمام ۲۳ صفحه داخلی پنل مدیریت بدون خطای سرور",
+        name: "۲۲. باز شدن تمام ۲۳ صفحه داخلی پنل مدیریت بدون خطای سرور",
         run: async () => {
           if (!sharedContext.adminCookie) {
-            throw new Error("نیازمند ورود موفق در مرحله ۲۰ است");
+            throw new Error("نیازمند ورود موفق در مرحله ۲۱ است");
           }
           const adminPages = [
             "/admin/dashboard",
@@ -593,10 +668,10 @@ const testGroups = [
         },
       },
       {
-        name: "۲۲. سلامت تمام ۱۲ API داخلی داشبورد، حسابداری، CRM، سئو و بکاپ",
+        name: "۲۳. سلامت تمام ۱۲ API داخلی داشبورد، حسابداری، CRM، سئو، GTM/GA4 و بکاپ",
         run: async () => {
           if (!sharedContext.adminCookie) {
-            throw new Error("نیازمند ورود موفق در مرحله ۲۰ است");
+            throw new Error("نیازمند ورود موفق در مرحله ۲۱ است");
           }
           const adminApis = [
             "/api/admin/dashboard-stats",
@@ -621,7 +696,17 @@ const testGroups = [
                 3,
                 60000
               );
-              if (!r.ok) failures.push(`${ep} (${r.status})`);
+              if (!r.ok) {
+                failures.push(`${ep} (${r.status})`);
+              } else if (ep === "/api/admin/settings") {
+                const sJson = r.json();
+                if (
+                  sJson?.seo_identity?.gtmContainerId === undefined ||
+                  sJson?.seo_identity?.ga4MeasurementId === undefined
+                ) {
+                  failures.push(`${ep} (GTM/GA4 fields missing)`);
+                }
+              }
             } catch (e) {
               failures.push(`${ep} (${e.message})`);
             }
@@ -629,7 +714,7 @@ const testGroups = [
           if (failures.length > 0) {
             throw new Error(`خطا در: ${failures.join(" | ")}`);
           }
-          return `هر ${adminApis.length} سرویس داخلی پنل مدیریت 200 OK هستند`;
+          return `هر ${adminApis.length} سرویس داخلی پنل مدیریت + فیلدهای GTM/GA4 سالم هستند`;
         },
       },
     ],

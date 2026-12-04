@@ -21,11 +21,14 @@ export interface SystemSettingsData {
   maintenanceMessage: string;
   maintenanceEndTime: string;
 
-  // سئو، ایندکس و ربات‌های جستجو
+  // سئو، ایندکس، ربات‌های جستجو و ابزارهای تحلیل گوگل
   noIndex: boolean;
   disallowRobots: boolean;
   canonicalBaseUrl: string;
   googleSiteVerification: string;
+  gtmContainerId: string;
+  ga4MeasurementId: string;
+  analyticsEnabled: boolean;
   enamadCode: string;
   metaKeywords: string;
 
@@ -99,6 +102,17 @@ export function normalizeSystemSettings(layoutCfg: any, rootRow?: any): SystemSe
       : typeof cfg.noIndex === "boolean"
       ? cfg.noIndex
       : row.allow_google_index === false || techSeo.allowGoogleIndex === false;
+
+  const rawGtm = String(
+    sys.gtmContainerId || techSeo.gtmContainerId || persisted.gtm_container_id || ""
+  )
+    .trim()
+    .toUpperCase();
+  const rawGa4 = String(
+    sys.ga4MeasurementId || techSeo.ga4MeasurementId || persisted.ga4_measurement_id || ""
+  )
+    .trim()
+    .toUpperCase();
 
   return {
     defaultShippingCost: parseExactNum(
@@ -174,6 +188,12 @@ export function normalizeSystemSettings(layoutCfg: any, rootRow?: any): SystemSe
     googleSiteVerification: String(
       sys.googleSiteVerification || techSeo.googleSiteVerification || ""
     ),
+    gtmContainerId: rawGtm,
+    ga4MeasurementId: rawGa4,
+    analyticsEnabled:
+      typeof sys.analyticsEnabled === "boolean"
+        ? sys.analyticsEnabled
+        : Boolean(rawGtm || rawGa4),
     enamadCode: String(sys.enamadCode || persisted.enamad_code || ""),
     metaKeywords: String(
       sys.metaKeywords ||

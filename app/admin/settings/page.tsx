@@ -8,7 +8,6 @@ import MediaUploadModal from "@/components/admin/MediaUploadModal";
 import { applyFaviconToDOM } from "@/lib/realtimeSync";
 
 interface SystemSettingsFormState {
-  // ۱. حالت تعمیرات و ربات‌های جستجو
   maintenanceMode: boolean;
   maintenanceAdminBypass: boolean;
   maintenanceTitle: string;
@@ -17,7 +16,6 @@ interface SystemSettingsFormState {
   noIndex: boolean;
   disallowRobots: boolean;
 
-  // ۲. هویت بصری، آیکون‌ها، لوگوها و خرده‌ریزها
   logo_url: string;
   footer_logo_url: string;
   favicon_url: string;
@@ -27,7 +25,6 @@ interface SystemSettingsFormState {
   header_announcement_enabled: boolean;
   footer_text: string;
 
-  // ۳. سئو، متاتگ‌ها و کدهای تاییدیه
   site_name: string;
   tagline: string;
   description: string;
@@ -35,9 +32,11 @@ interface SystemSettingsFormState {
   metaKeywords: string;
   canonicalBaseUrl: string;
   googleSiteVerification: string;
+  gtmContainerId: string;
+  ga4MeasurementId: string;
+  analyticsEnabled: boolean;
   enamadCode: string;
 
-  // ۴. لجستیک، هزینه‌های ارسال، مالیات و سبد خرید
   postShippingCost: string;
   tipaxShippingCost: string;
   defaultShippingCost: string;
@@ -50,7 +49,6 @@ interface SystemSettingsFormState {
   supportCardNumber: string;
   supportCardHolder: string;
 
-  // ۵. اطلاعات تماس، پشتیبانی و شبکه‌های اجتماعی
   phone: string;
   mobile_support: string;
   email: string;
@@ -103,6 +101,9 @@ export default function AdminGlobalSettingsPage() {
       "آکسون کور, خرید آیفون, لوازم جانبی اپل, کالای دیجیتال, گجت هوشمند",
     canonicalBaseUrl: "https://axoncore.ir",
     googleSiteVerification: "",
+    gtmContainerId: "",
+    ga4MeasurementId: "",
+    analyticsEnabled: true,
     enamadCode: "",
 
     postShippingCost: "120000",
@@ -200,6 +201,15 @@ export default function AdminGlobalSettingsPage() {
         googleSiteVerification: String(
           seo.googleSiteVerification || s.googleSiteVerification || ""
         ),
+        gtmContainerId: String(
+          seo.gtmContainerId || s.gtmContainerId || ""
+        ),
+        ga4MeasurementId: String(
+          seo.ga4MeasurementId || s.ga4MeasurementId || ""
+        ),
+        analyticsEnabled: Boolean(
+          seo.analyticsEnabled ?? s.analyticsEnabled ?? true
+        ),
         enamadCode: String(seo.enamadCode || s.enamadCode || ""),
 
         postShippingCost: String(s.postShippingCost ?? 120000),
@@ -254,6 +264,8 @@ export default function AdminGlobalSettingsPage() {
     try {
       const payload = {
         ...nextState,
+        gtmContainerId: nextState.gtmContainerId.trim().toUpperCase(),
+        ga4MeasurementId: nextState.ga4MeasurementId.trim().toUpperCase(),
         defaultShippingCost: toNum(nextState.defaultShippingCost),
         postShippingCost: toNum(nextState.postShippingCost),
         tipaxShippingCost: toNum(nextState.tipaxShippingCost),
@@ -323,7 +335,7 @@ export default function AdminGlobalSettingsPage() {
             <span>⚙️</span> مرکز تنظیمات کلان سایت، حالت تعمیرات، آیکون‌ها و سئو تکنیکال
           </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1 font-medium">
-            مدیریت ۱۰۰٪ یکپارچه حالت تعمیرات، ایندکس موتورهای جستجو، فاوآیکون و لوگوها، هزینه‌های پست/تیپاکس و اطلاعات تماس سراسری
+            مدیریت ۱۰۰٪ یکپارچه حالت تعمیرات، ایندکس موتورهای جستجو، Google Tag Manager / GA4، آیکون‌ها و قوانین لجستیک
           </p>
         </div>
 
@@ -400,11 +412,19 @@ export default function AdminGlobalSettingsPage() {
 
         <div className="p-4 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-md flex items-center justify-between">
           <span className="font-bold text-[var(--text-secondary)]">
-            پست پیشتاز / تیپاکس:
+            رهگیری تبلیغات (GTM/GA4):
           </span>
-          <span className="font-mono font-black text-[var(--accent-blue)]">
-            {toNum(form.postShippingCost).toLocaleString("fa-IR")} /{" "}
-            {toNum(form.tipaxShippingCost).toLocaleString("fa-IR")}
+          <span
+            className={
+              "font-black px-2.5 py-1 rounded-xl " +
+              (form.analyticsEnabled && (form.gtmContainerId || form.ga4MeasurementId)
+                ? "bg-sky-500/15 text-sky-400"
+                : "bg-slate-500/15 text-slate-400")
+            }
+          >
+            {form.analyticsEnabled && (form.gtmContainerId || form.ga4MeasurementId)
+              ? "📊 متصل و فعال"
+              : "⚪ تنظیم‌نشده"}
           </span>
         </div>
 
@@ -434,7 +454,7 @@ export default function AdminGlobalSettingsPage() {
             id: "icons_branding",
             label: "۲. 🎨 آیکون‌ها، لوگوها و خرده‌ریزها",
           },
-          { id: "seo_identity", label: "۳. 🔍 هویت سئو و تگ‌های گوگل" },
+          { id: "seo_identity", label: "۳. 🔍 هویت سئو، GTM و آنالیتیکس گوگل" },
           {
             id: "shipping_checkout",
             label: "۴. 🚚 هزینه‌های ارسال، مالیات و سبد خرید",
@@ -479,7 +499,6 @@ export default function AdminGlobalSettingsPage() {
       {/* ─── بخش ۱: حالت تعمیرات سایت و مخفی‌سازی از موتورهای جستجو ─── */}
       {showSection("maintenance_robots") && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* کارت حالت تعمیرات */}
           <div
             className={
               "lg:col-span-6 p-6 rounded-3xl border shadow-xl space-y-4 text-xs transition " +
@@ -583,7 +602,6 @@ export default function AdminGlobalSettingsPage() {
             </div>
           </div>
 
-          {/* کارت پنهان کردن سایت از دید موتورهای جستجو */}
           <div
             className={
               "lg:col-span-6 p-6 rounded-3xl border shadow-xl space-y-4 text-xs transition " +
@@ -698,7 +716,6 @@ export default function AdminGlobalSettingsPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* فاوآیکون تب مرورگر */}
             <div className="p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="font-black text-[var(--accent-blue)]">
@@ -733,7 +750,6 @@ export default function AdminGlobalSettingsPage() {
               </div>
             </div>
 
-            {/* لوگوی اصلی هدر */}
             <div className="p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="font-black text-[var(--accent-blue)]">
@@ -768,7 +784,6 @@ export default function AdminGlobalSettingsPage() {
               </div>
             </div>
 
-            {/* لوگوی فوتر */}
             <div className="p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="font-black text-[var(--accent-blue)]">
@@ -803,7 +818,6 @@ export default function AdminGlobalSettingsPage() {
               </div>
             </div>
 
-            {/* آیکون موبایل و PWA */}
             <div className="p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="font-black text-emerald-400">
@@ -838,7 +852,6 @@ export default function AdminGlobalSettingsPage() {
               </div>
             </div>
 
-            {/* تصویر اشتراک‌گذاری OpenGraph */}
             <div className="md:col-span-2 p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="font-black text-indigo-400">
@@ -874,7 +887,6 @@ export default function AdminGlobalSettingsPage() {
             </div>
           </div>
 
-          {/* نوار اعلان بالای سایت و متن کپی‌رایت فوتر */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -925,11 +937,11 @@ export default function AdminGlobalSettingsPage() {
         </div>
       )}
 
-      {/* ─── بخش ۳: هویت سئو، تگ‌های گوگل و نماد اعتماد ─── */}
+      {/* ─── بخش ۳: هویت سئو، تگ‌های گوگل، GTM و GA4 ─── */}
       {showSection("seo_identity") && (
         <div className="p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-5 text-xs">
           <h2 className="font-black text-sm text-emerald-400 border-b border-[var(--card-border)] pb-3">
-            🔍 هویت سئو، متاتگ‌های گوگل و کدهای تاییدیه (SEO & Verification Tags)
+            🔍 هویت سئو، Google Tag Manager (GTM)، آنالیتیکس GA4 و کدهای تاییدیه
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1045,6 +1057,71 @@ export default function AdminGlobalSettingsPage() {
                 }
                 placeholder="کد متاتگ google-site-verification"
               />
+            </div>
+          </div>
+
+          {/* پنل اتصال Google Tag Manager و Google Analytics 4 */}
+          <div className="p-5 rounded-2xl bg-[var(--input-bg)] border border-sky-500/30 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)] pb-3">
+              <div>
+                <h3 className="font-black text-xs sm:text-sm text-sky-400 flex items-center gap-2">
+                  <span>📊</span> اتصال Google Tag Manager (GTM) و Google Analytics 4 (GA4)
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  اختیاری — رهگیری دقیق کمپین‌های تبلیغاتی، رفتار کاربران و ارسال خودکار رویدادهای سبد خرید (add_to_cart / page_view) به DataLayer
+                </p>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer font-black text-sky-400">
+                <input
+                  type="checkbox"
+                  checked={form.analyticsEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, analyticsEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-sky-500 cursor-pointer"
+                />
+                <span>تزریق خودکار در صفحات فروشگاه</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelCls}>
+                  شناسه کانتینر Google Tag Manager (GTM Container ID):
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={form.gtmContainerId}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      gtmContainerId: e.target.value.toUpperCase(),
+                    })
+                  }
+                  placeholder="GTM-XXXXXXX"
+                  className={monoInputCls}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>
+                  شناسه اندازه‌گیری Google Analytics 4 (Measurement ID):
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={form.ga4MeasurementId}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      ga4MeasurementId: e.target.value.toUpperCase(),
+                    })
+                  }
+                  placeholder="G-XXXXXXXXXX"
+                  className={monoInputCls}
+                />
+              </div>
             </div>
           </div>
 

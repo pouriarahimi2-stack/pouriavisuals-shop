@@ -1,6 +1,7 @@
 // File Path: app/layout.tsx
 import LiveStoreSyncGuard from "@/components/LiveStoreSyncGuard";
 import AnnouncementBar from "@/components/AnnouncementBar";
+import AnalyticsScripts from "@/components/AnalyticsScripts";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import LayoutShell from "@/components/LayoutShell";
@@ -143,7 +144,17 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const styles = await getSiteStyles();
+  const [styles, siteRow] = await Promise.all([
+    getSiteStyles(),
+    getMasterSiteInfoRow().catch(() => null),
+  ]);
+
+  const sys = normalizeSystemSettings(
+    siteRow?.homepage_layout_config || {},
+    siteRow
+  );
+  const activeGtmId = sys.analyticsEnabled ? sys.gtmContainerId : "";
+  const activeGa4Id = sys.analyticsEnabled ? sys.ga4MeasurementId : "";
 
   const primaryColor = styles?.primary_color || "#0071e3";
   const secondaryColor = styles?.secondary_color || "#4f46e5";
@@ -190,6 +201,7 @@ export default async function RootLayout({
         suppressHydrationWarning
         className="bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased selection:bg-[var(--accent-blue)] selection:text-white"
       >
+        <AnalyticsScripts gtmId={activeGtmId} ga4Id={activeGa4Id} />
         <script
           dangerouslySetInnerHTML={{
             __html:

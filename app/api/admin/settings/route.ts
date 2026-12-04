@@ -30,6 +30,9 @@ export async function GET() {
           meta_description: settings.meta_description,
           meta_keywords: settings.metaKeywords,
           googleSiteVerification: settings.googleSiteVerification,
+          gtmContainerId: settings.gtmContainerId,
+          ga4MeasurementId: settings.ga4MeasurementId,
+          analyticsEnabled: settings.analyticsEnabled,
           canonicalBaseUrl: settings.canonicalBaseUrl,
           enamadCode: settings.enamadCode,
         },
@@ -78,6 +81,19 @@ export async function POST(req: NextRequest) {
         : typeof input.disallowRobots === "boolean"
         ? input.disallowRobots
         : currentSys.noIndex;
+
+    const nextGtm =
+      input.gtmContainerId !== undefined
+        ? String(input.gtmContainerId).trim().toUpperCase()
+        : currentSys.gtmContainerId;
+    const nextGa4 =
+      input.ga4MeasurementId !== undefined
+        ? String(input.ga4MeasurementId).trim().toUpperCase()
+        : currentSys.ga4MeasurementId;
+    const nextAnalyticsEnabled =
+      typeof input.analyticsEnabled === "boolean"
+        ? input.analyticsEnabled
+        : Boolean(nextGtm || nextGa4);
 
     const updatedSettings = {
       defaultShippingCost: parseExactNum(
@@ -170,6 +186,9 @@ export async function POST(req: NextRequest) {
         input.googleSiteVerification !== undefined
           ? String(input.googleSiteVerification).trim()
           : currentSys.googleSiteVerification,
+      gtmContainerId: nextGtm,
+      ga4MeasurementId: nextGa4,
+      analyticsEnabled: nextAnalyticsEnabled,
       enamadCode:
         input.enamadCode !== undefined
           ? String(input.enamadCode).trim()
@@ -289,7 +308,6 @@ export async function POST(req: NextRequest) {
     const prevFooter = prevTb.globalFooter || {};
     const prevSeoTech = currentLayout.seo_technical_config || {};
 
-    // همگام‌سازی کامل با استودیوی ظاهر، هدر، فوتر و سئو تکنیکال
     const nextLayoutConfig = {
       ...currentLayout,
       system_settings: updatedSettings,
@@ -310,6 +328,9 @@ export async function POST(req: NextRequest) {
         allowGoogleIndex: !updatedSettings.noIndex,
         canonicalBaseUrl: updatedSettings.canonicalBaseUrl,
         googleSiteVerification: updatedSettings.googleSiteVerification,
+        gtmContainerId: updatedSettings.gtmContainerId,
+        ga4MeasurementId: updatedSettings.ga4MeasurementId,
+        analyticsEnabled: updatedSettings.analyticsEnabled,
       },
       theme_builder_config: {
         ...prevTb,
@@ -368,7 +389,6 @@ export async function POST(req: NextRequest) {
       topLevelFields
     );
 
-    // بروزرسانی ستون‌های سطح اول جدول site_info در صورت وجود در اسکیما
     if (savedRow?.id || existingRow?.id) {
       const targetId = savedRow?.id || existingRow?.id;
       try {
@@ -393,8 +413,8 @@ export async function POST(req: NextRequest) {
       details: {
         maintenanceMode: updatedSettings.maintenanceMode,
         noIndex: updatedSettings.noIndex,
-        postShippingCost: updatedSettings.postShippingCost,
-        tipaxShippingCost: updatedSettings.tipaxShippingCost,
+        gtmContainerId: updatedSettings.gtmContainerId,
+        ga4MeasurementId: updatedSettings.ga4MeasurementId,
         site_name: updatedSettings.site_name,
       },
     });
@@ -405,7 +425,7 @@ export async function POST(req: NextRequest) {
         settings: updatedSettings,
         system_settings: updatedSettings,
         message:
-          "✓ تنظیمات کلان سیستم، هویت بصری، سئو و قوانین لجستیک با موفقیت ذخیره و در سراسر سایت اعمال گردید.",
+          "✓ تنظیمات کلان سیستم، هویت بصری، سئو، تگ‌های Google Tag Manager / GA4 و قوانین لجستیک ذخیره و در سراسر سایت اعمال گردید.",
       },
       {
         headers: {

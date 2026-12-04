@@ -9,6 +9,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { trackAnalyticsEvent } from "@/lib/analyticsEvents";
 
 export interface CartItem {
   id: string | number;
@@ -197,6 +198,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
 
+    trackAnalyticsEvent("add_to_cart", {
+      currency: "IRR",
+      value: itemPrice * addQuantity,
+      ecommerce: {
+        currency: "IRR",
+        value: itemPrice * addQuantity,
+        items: [
+          {
+            item_id: itemId,
+            item_name: itemTitle,
+            item_category: item.category || "عمومی",
+            item_variant: selectedColor || undefined,
+            price: itemPrice,
+            quantity: addQuantity,
+          },
+        ],
+      },
+    });
+
     if (openDrawer) {
       setIsCartOpen(true);
     }
@@ -205,6 +225,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const removeFromCart = useCallback((idOrKey: string | number) => {
     const target = String(idOrKey);
     setCartItems((prev) => {
+      const removed = prev.find(
+        (i) =>
+          (i.cartKey || buildCartItemKey(i.id, i.selectedColor)) === target ||
+          String(i.id) === target
+      );
+      if (removed) {
+        trackAnalyticsEvent("remove_from_cart", {
+          currency: "IRR",
+          value: (removed.discountPrice ?? removed.price) * removed.quantity,
+          ecommerce: {
+            items: [
+              {
+                item_id: String(removed.id),
+                item_name: removed.title,
+                price: removed.discountPrice ?? removed.price,
+                quantity: removed.quantity,
+              },
+            ],
+          },
+        });
+      }
       const updated = prev.filter(
         (i) =>
           (i.cartKey || buildCartItemKey(i.id, i.selectedColor)) !== target &&

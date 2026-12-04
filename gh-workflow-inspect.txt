@@ -1,0 +1,54 @@
+// === package.json scripts ===
+{
+  "dev": "next dev",
+  "build": "next build",
+  "start": "next start",
+  "lint": "next lint",
+  "push": "git add . && git commit -m \"update: auto commit changes\" && git push",
+  "test:audit": "node axon-apex-sentinel.js",
+  "test": "jest --passWithNoTests",
+  "test:e2e": "node scripts/test-live-site.mjs https://axoncore.ir",
+  "test:ui": "node scripts/test-ui-playwright.mjs https://axoncore.ir",
+  "test:all": "npm run test:e2e && npm run test:advanced && npm run test:modules && npm run test:commerce && npm run test:deep && npm run test:ui && npm run test:ui-deep && npm run test:studios",
+  "test:advanced": "node scripts/test-advanced-flows.mjs https://axoncore.ir",
+  "test:modules": "node scripts/test-modules-e2e.mjs https://axoncore.ir",
+  "test:commerce": "node scripts/test-commerce-e2e.mjs https://axoncore.ir",
+  "test:deep": "node scripts/test-deep-integrity.mjs https://axoncore.ir",
+  "test:ui-deep": "node scripts/test-ui-deep.mjs https://axoncore.ir",
+  "test:studios": "node scripts/test-admin-studios-e2e.mjs https://axoncore.ir"
+}
+
+// === .github/workflows/ci.yml ===
+name: Axon Core CI Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Production Build Test
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+

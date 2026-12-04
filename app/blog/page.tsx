@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const allowIndex = !sys.noIndex;
 
   return {
-    title: `مجله تخصصی فناوری، نقد و بررسی و راهنمای خرید | ${siteName}`,
+    title: "مجله تخصصی فناوری، نقد و بررسی و راهنمای خرید",
     description: `جدیدترین مقالات تخصصی، جداول مقایسه فنی و راهنمای جامع خرید تجهیزات دیجیتال، سخت‌افزار و گجت‌های هوشمند در مجله ${siteName}.`,
     robots: {
       index: allowIndex,
@@ -102,6 +102,13 @@ export default async function BlogPage() {
       name: siteName,
       url: baseUrl,
     },
+    blogPost: posts.slice(0, 20).map((p) => ({
+      "@type": "BlogPosting",
+      headline: p.title,
+      url: `${baseUrl}/blog/${encodeURIComponent(String(p.slug || p.id))}`,
+      datePublished: p.created_at || new Date().toISOString(),
+      description: p.excerpt || p.meta_description || p.title,
+    })),
   };
 
   return (

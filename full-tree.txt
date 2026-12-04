@@ -1,0 +1,515 @@
+├── .claude
+│   └── worktrees
+├── .clinerules
+├── .env.local
+├── .github
+│   └── workflows
+│       └── ci.yml
+├── .gitignore
+├── .vercel
+│   ├── .env.development.local
+│   ├── README.txt
+│   └── repo.json
+├── app
+│   ├── 27424534.txt
+│   │   └── route.ts
+│   ├── about
+│   │   └── page.tsx
+│   ├── account
+│   │   └── page.tsx
+│   ├── actions
+│   │   ├── orders.ts
+│   │   └── siteInfo.ts
+│   ├── admin
+│   │   ├── ai
+│   │   │   └── page.tsx
+│   │   ├── appearance
+│   │   │   └── page.tsx
+│   │   ├── audit-logs
+│   │   │   └── page.tsx
+│   │   ├── backup
+│   │   │   └── page.tsx
+│   │   ├── banners
+│   │   │   └── page.tsx
+│   │   ├── blog
+│   │   │   └── page.tsx
+│   │   ├── change-pin
+│   │   │   └── page.tsx
+│   │   ├── coupons
+│   │   │   └── page.tsx
+│   │   ├── customers
+│   │   │   └── page.tsx
+│   │   ├── dashboard
+│   │   │   └── page.tsx
+│   │   ├── financial
+│   │   │   └── page.tsx
+│   │   ├── inventory
+│   │   │   └── page.tsx
+│   │   ├── layout.tsx
+│   │   ├── login
+│   │   │   └── page.tsx
+│   │   ├── menu
+│   │   │   └── page.tsx
+│   │   ├── messages
+│   │   │   └── page.tsx
+│   │   ├── monitoring
+│   │   │   └── page.tsx
+│   │   ├── news
+│   │   │   └── page.tsx
+│   │   ├── orders
+│   │   │   └── page.tsx
+│   │   ├── page.tsx
+│   │   ├── pages
+│   │   │   └── page.tsx
+│   │   ├── products
+│   │   │   └── page.tsx
+│   │   ├── reports
+│   │   │   └── page.tsx
+│   │   ├── reviews
+│   │   │   └── page.tsx
+│   │   ├── roles
+│   │   │   └── page.tsx
+│   │   ├── seo
+│   │   │   └── page.tsx
+│   │   ├── settings
+│   │   │   └── page.tsx
+│   │   └── styles
+│   │       └── page.tsx
+│   ├── api
+│   │   ├── accounting
+│   │   │   └── route.ts
+│   │   ├── admin
+│   │   │   ├── ai-assistant
+│   │   │   │   └── route.ts
+│   │   │   ├── ai-config
+│   │   │   │   └── route.ts
+│   │   │   ├── audit-logs
+│   │   │   │   └── route.ts
+│   │   │   ├── auth
+│   │   │   │   └── route.ts
+│   │   │   ├── backup
+│   │   │   │   └── route.ts
+│   │   │   ├── banners
+│   │   │   │   └── route.ts
+│   │   │   ├── categories
+│   │   │   │   └── rename
+│   │   │   │       └── route.ts
+│   │   │   ├── change-pin
+│   │   │   │   └── route.ts
+│   │   │   ├── coupons
+│   │   │   │   └── route.ts
+│   │   │   ├── dashboard-stats
+│   │   │   │   └── route.ts
+│   │   │   ├── export-products
+│   │   │   │   └── route.ts
+│   │   │   ├── financial
+│   │   │   │   └── route.ts
+│   │   │   ├── footer-links
+│   │   │   │   └── route.ts
+│   │   │   ├── global-search
+│   │   │   │   └── route.ts
+│   │   │   ├── import-products
+│   │   │   │   └── route.ts
+│   │   │   ├── login
+│   │   │   │   └── route.ts
+│   │   │   ├── logout
+│   │   │   │   └── route.ts
+│   │   │   ├── messages
+│   │   │   │   └── route.ts
+│   │   │   ├── monitoring
+│   │   │   │   └── route.ts
+│   │   │   ├── news
+│   │   │   │   └── route.ts
+│   │   │   ├── orders
+│   │   │   │   └── route.ts
+│   │   │   ├── parse-document
+│   │   │   │   └── route.ts
+│   │   │   ├── products
+│   │   │   │   ├── bulk
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── route.ts
+│   │   │   ├── reports
+│   │   │   │   └── route.ts
+│   │   │   ├── reviews
+│   │   │   │   └── route.ts
+│   │   │   ├── roles
+│   │   │   │   └── route.ts
+│   │   │   ├── send-discount-sms
+│   │   │   │   └── route.ts
+│   │   │   ├── seo-audit
+│   │   │   │   └── route.ts
+│   │   │   ├── session
+│   │   │   │   └── route.ts
+│   │   │   ├── settings
+│   │   │   │   └── route.ts
+│   │   │   ├── site-info
+│   │   │   │   └── route.ts
+│   │   │   ├── slider-report
+│   │   │   │   └── route.ts
+│   │   │   ├── sms
+│   │   │   │   ├── order-status
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── review-request
+│   │   │   │       └── route.ts
+│   │   │   ├── styles
+│   │   │   │   └── route.ts
+│   │   │   ├── upload
+│   │   │   │   └── route.ts
+│   │   │   ├── upload-image
+│   │   │   │   └── route.ts
+│   │   │   └── users
+│   │   │       └── route.ts
+│   │   ├── ai-assistant
+│   │   │   ├── history
+│   │   │   │   └── route.ts
+│   │   │   └── route.ts
+│   │   ├── ai-seo-autopilot
+│   │   │   └── route.ts
+│   │   ├── ai-teardown
+│   │   │   └── route.ts
+│   │   ├── analytics
+│   │   │   └── device
+│   │   │       └── route.ts
+│   │   ├── auth
+│   │   │   ├── otp
+│   │   │   │   ├── route.ts
+│   │   │   │   ├── send
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── verify
+│   │   │   │       └── route.ts
+│   │   │   └── recovery
+│   │   │       └── route.ts
+│   │   ├── blogs
+│   │   │   └── route.ts
+│   │   ├── categories
+│   │   │   └── route.ts
+│   │   ├── checkout
+│   │   │   └── route.ts
+│   │   ├── contact
+│   │   │   └── route.ts
+│   │   ├── coupons
+│   │   │   ├── route.ts
+│   │   │   └── validate
+│   │   │       └── route.ts
+│   │   ├── crm
+│   │   │   └── route.ts
+│   │   ├── cron
+│   │   │   ├── backup
+│   │   │   │   └── route.ts
+│   │   │   ├── news
+│   │   │   │   └── route.ts
+│   │   │   ├── release-inventory
+│   │   │   │   └── route.ts
+│   │   │   └── review-sms
+│   │   │       └── route.ts
+│   │   ├── enamad
+│   │   │   └── route.ts
+│   │   ├── live-chat
+│   │   │   └── route.ts
+│   │   ├── media-proxy
+│   │   │   └── route.ts
+│   │   ├── news
+│   │   │   ├── route.ts
+│   │   │   └── sync
+│   │   │       └── route.ts
+│   │   ├── orders
+│   │   │   ├── create
+│   │   │   │   └── route.ts
+│   │   │   ├── route.ts
+│   │   │   └── track
+│   │   │       └── route.ts
+│   │   ├── pages
+│   │   │   └── route.ts
+│   │   ├── payment
+│   │   │   ├── request
+│   │   │   │   └── route.ts
+│   │   │   └── verify
+│   │   │       └── route.ts
+│   │   ├── products
+│   │   │   ├── route.ts
+│   │   │   └── [id]
+│   │   │       └── reviews
+│   │   │           └── route.ts
+│   │   ├── public
+│   │   │   ├── banners
+│   │   │   │   └── route.ts
+│   │   │   └── coupons
+│   │   │       └── route.ts
+│   │   ├── reviews
+│   │   │   └── route.ts
+│   │   ├── security
+│   │   │   └── vpn-check
+│   │   │       └── route.ts
+│   │   ├── send-otp
+│   │   │   └── route.ts
+│   │   ├── site-info
+│   │   │   └── route.ts
+│   │   ├── sms
+│   │   │   ├── debug
+│   │   │   │   └── route.ts
+│   │   │   └── send
+│   │   │       └── route.ts
+│   │   ├── styles
+│   │   │   └── route.ts
+│   │   ├── test-ai
+│   │   │   └── route.ts
+│   │   ├── theme-builder
+│   │   │   └── route.ts
+│   │   ├── torob
+│   │   │   └── route.ts
+│   │   └── user
+│   │       ├── auth
+│   │       │   └── route.ts
+│   │       └── session
+│   │           └── route.ts
+│   ├── blog
+│   │   ├── loading.tsx
+│   │   ├── page.tsx
+│   │   └── [id]
+│   │       └── page.tsx
+│   ├── checkout
+│   │   ├── page.tsx
+│   │   └── payment
+│   │       └── page.tsx
+│   ├── contact
+│   │   └── page.tsx
+│   ├── error.tsx
+│   ├── favicon.ico
+│   ├── global-error.tsx
+│   ├── globals.css
+│   ├── layout.tsx
+│   ├── loading.tsx
+│   ├── login
+│   │   └── page.tsx
+│   ├── maintenance
+│   │   └── page.tsx
+│   ├── manifest.ts
+│   ├── my-orders
+│   │   └── page.tsx
+│   ├── news
+│   │   ├── page.tsx
+│   │   └── [slug]
+│   │       └── page.tsx
+│   ├── not-found.tsx
+│   ├── page.tsx
+│   ├── payment
+│   │   └── page.tsx
+│   ├── placeholder.png
+│   │   └── route.ts
+│   ├── products
+│   │   ├── ai-teardown
+│   │   │   └── route.ts
+│   │   ├── loading.tsx
+│   │   ├── page.tsx
+│   │   └── [id]
+│   │       └── page.tsx
+│   ├── robots.ts
+│   ├── sitemap.ts
+│   ├── theme-demo
+│   ├── track
+│   │   └── page.tsx
+│   ├── track-order
+│   │   └── page.tsx
+│   └── [slug]
+│       └── page.tsx
+├── axon-bg-1-motherboard-pro.svg
+├── axon-bg-2-hologram-hud.svg
+├── axon-bg-3-apple-liquid-aurora.svg
+├── axon-bg-4-cyber-matrix-tunnel.svg
+├── axon-bg-5-hex-honeycomb-shield.svg
+├── axon-core-bg.svg
+├── axon-core-files.txt
+├── axon-pattern-bg.svg
+├── axon-relay.php
+├── backup.bat
+├── CLAUDE.md
+├── components
+│   ├── 3d
+│   │   ├── DraftlyProceduralTeardown.tsx
+│   │   └── Hero3DCanvas.tsx
+│   ├── AddToCartButton.tsx
+│   ├── admin
+│   │   ├── AdminAiMasterSuite.tsx
+│   │   ├── AdminAiSeoAutopilot.tsx
+│   │   ├── AdminCustomers.tsx
+│   │   ├── AdminDashboardStats.tsx
+│   │   ├── AdminGlobalSearch.tsx
+│   │   ├── AdminHealthGuard.tsx
+│   │   ├── AdminLiveChatNotifier.tsx
+│   │   ├── AdminModularPages.tsx
+│   │   ├── AdminNewsManager.tsx
+│   │   ├── AdminNotificationProvider.tsx
+│   │   ├── AdminReadOnlyGuard.tsx
+│   │   ├── AdminSidebar.tsx
+│   │   ├── BulkPriceStockStudio.tsx
+│   │   ├── CmsManagerStudio.tsx
+│   │   ├── ContactMessagesManager.tsx
+│   │   ├── DiscountManager.tsx
+│   │   ├── GlobalBackgroundStudio.tsx
+│   │   ├── MediaUploadModal.tsx
+│   │   ├── OrderManager.tsx
+│   │   ├── PageBuilder.tsx
+│   │   ├── ProPageDesignStudio.tsx
+│   │   ├── RoleGuard.tsx
+│   │   ├── SmartImporterUI.tsx
+│   │   ├── StorefrontLayoutStudio.tsx
+│   │   ├── StyleFontManager.tsx
+│   │   ├── TelegramImporterModal.tsx
+│   │   └── VariantStudio.tsx
+│   ├── AdminAccountsManager.tsx
+│   ├── AdminBanners.tsx
+│   ├── AdminBlogManager.tsx
+│   ├── AdminCoupons.tsx
+│   ├── AdminHeader.tsx
+│   ├── AdminInventoryManager.tsx
+│   ├── AdminMenu.tsx
+│   ├── AdminMenuSettings.tsx
+│   ├── AdminOrders.tsx
+│   ├── AdminProducts.tsx
+│   ├── AdminSiteInfo.tsx
+│   ├── AdminStyleSettings.tsx
+│   ├── AIAssistantChat.tsx
+│   ├── AnimatedLogo.tsx
+│   ├── AnnouncementBar.tsx
+│   ├── BlogArchiveClient.tsx
+│   ├── CartDrawer.tsx
+│   ├── CheckoutModal.tsx
+│   ├── CheckoutShipping.tsx
+│   ├── ClientLayoutEnhancer.tsx
+│   ├── ClientVariantSelector.tsx
+│   ├── ColorGamutSimulator.tsx
+│   ├── ContactDock.tsx
+│   ├── DynamicHomeSections.tsx
+│   ├── EnamadBadge.tsx
+│   ├── FacetedFilterSidebar.tsx
+│   ├── Footer.tsx
+│   ├── GlobalSiteBackground.tsx
+│   ├── Header.tsx
+│   ├── layout
+│   ├── LayoutShell.tsx
+│   ├── LayoutWrapper.tsx
+│   ├── LiveMarketArbitrage.tsx
+│   ├── LivePageSectionsRenderer.tsx
+│   ├── LiveStoreSyncGuard.tsx
+│   ├── MobileBottomNav.tsx
+│   ├── MobileNav.tsx
+│   ├── MobileSlider.tsx
+│   ├── modular
+│   │   ├── ElementorVisualBridge.tsx
+│   │   └── ModularPageRenderer.tsx
+│   ├── MotionInit.tsx
+│   ├── Navbar.tsx
+│   ├── OtpVerificationDeck.tsx
+│   ├── ProductArchiveClient.tsx
+│   ├── ProductCard.tsx
+│   ├── ProductCompareModal.tsx
+│   ├── ProductComparisonModal.tsx
+│   ├── ProductDetailClient.tsx
+│   ├── ProductExplodedView.tsx
+│   ├── ProductList.tsx
+│   ├── ProductPerspectiveSlider.tsx
+│   ├── ProductReviews.tsx
+│   ├── ProductReviewsSection.tsx
+│   ├── RealtimeGlobalListener.tsx
+│   ├── SecurityCaptchaBox.tsx
+│   ├── TableOfContents.tsx
+│   ├── TechRadarFeed.tsx
+│   ├── ThemeProvider.tsx
+│   ├── ui
+│   │   └── ScrollReveal.tsx
+│   └── VpnGuardModal.tsx
+├── context
+│   ├── CartContext.tsx
+│   └── SiteInfoContext.tsx
+├── data
+├── eslint.config.mjs
+├── fix.js
+├── lib
+│   ├── adminContracts.ts
+│   ├── adminUsersStorage.ts
+│   ├── analytics.ts
+│   ├── auditLogger.ts
+│   ├── authSecurity.ts
+│   ├── authSecurityHelper.ts
+│   ├── cacheConfig.ts
+│   ├── couponValidator.ts
+│   ├── customerSession.ts
+│   ├── defaultDeviceConfig.ts
+│   ├── fontEngine.ts
+│   ├── formatters.ts
+│   ├── iranLocations.ts
+│   ├── iranProvinces.ts
+│   ├── liveMarketCrawler.ts
+│   ├── logger.ts
+│   ├── modularBuilderTypes.ts
+│   ├── netafrazRelay.ts
+│   ├── otpService.ts
+│   ├── pricingEngine.ts
+│   ├── productUnpacker.ts
+│   ├── puckConfig.tsx
+│   ├── rateLimiter.ts
+│   ├── rbacGuard.ts
+│   ├── realtimeSync.ts
+│   ├── rolePermissions.ts
+│   ├── roleWriteFirewall.ts
+│   ├── seedHomePage.ts
+│   ├── session.ts
+│   ├── siteInfoPersistence.ts
+│   ├── smsService.ts
+│   ├── soundEngine.ts
+│   ├── subAdminMonitor.ts
+│   ├── supabase.ts
+│   ├── supabaseBrowser.ts
+│   ├── supabaseServer.ts
+│   ├── systemSettings.ts
+│   ├── techNewsHarvester.ts
+│   ├── themeEngine.ts
+│   ├── userBehavior.ts
+│   └── validationGuard.ts
+├── middleware.ts
+├── next-env.d.ts
+├── next.config.ts
+├── package-lock.json
+├── package.json
+├── pack_project.py
+├── postcss.config.js
+├── pouriavisuals-shop
+├── public
+│   ├── axon-core-bg.svg
+│   └── backgrounds
+│       ├── axon-bg-1-motherboard-pro.svg
+│       ├── axon-bg-2-hologram-hud.svg
+│       ├── axon-bg-3-apple-liquid-aurora.svg
+│       ├── axon-bg-4-cyber-matrix-tunnel.svg
+│       └── axon-bg-5-hex-honeycomb-shield.svg
+├── README.md
+├── repomix-full-project.md
+├── repomix.config.json
+├── sample-products.json
+├── scripts
+│   ├── db-audit.ts
+│   └── migrate-product-images.ts
+├── services
+│   ├── adminAuthService.ts
+│   ├── bannerService.ts
+│   ├── categoryService.ts
+│   ├── couponService.ts
+│   ├── menuService.ts
+│   ├── newsService.ts
+│   ├── orderService.ts
+│   ├── pageService.ts
+│   ├── productCatalog.ts
+│   ├── productService.ts
+│   ├── siteInfoService.ts
+│   └── smsService.ts
+├── steamer-product.json
+├── supabase-migration.sql
+├── tailwind.config.js
+├── telegram_auto_import.js
+├── ThemeProvider.tsx
+├── tree.txt
+├── tsconfig.json
+├── tsconfig.tsbuildinfo
+├── vercel.json
+└── __tests__
+    └── pricing.test.ts

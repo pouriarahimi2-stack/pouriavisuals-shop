@@ -90,7 +90,7 @@ export default function VpnGuardModal() {
             </div>
             <div>
               <h3 className="font-black text-xs sm:text-[13px] text-amber-400">
-                یادآوری محترمانه {storeTitle}
+               {storeTitle}
               </h3>
               <span className="text-[10px] text-[var(--text-secondary)] font-bold block">
                 پیشنهاد بهینه‌سازی اتصال بانکی و پیامکی

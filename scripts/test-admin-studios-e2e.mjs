@@ -41,7 +41,6 @@ async function cleanupLeftoverTestData() {
     if (!loginJson?.token) return;
     const cookie = `admin_session_token=${loginJson.token}`;
 
-    // پاکسازی محصولات آزمایشی
     const pRes = await fetch(`${BASE_URL}/api/products?t=${Date.now()}`, {
       headers: { Cookie: cookie },
     }).then((r) => r.json()).catch(() => ({}));
@@ -55,7 +54,6 @@ async function cleanupLeftoverTestData() {
       }
     }
 
-    // پاکسازی کوپن‌های آزمایشی
     const cRes = await fetch(`${BASE_URL}/api/admin/coupons?t=${Date.now()}`, {
       headers: { Cookie: cookie },
     }).then((r) => r.json()).catch(() => ({}));
@@ -69,7 +67,6 @@ async function cleanupLeftoverTestData() {
       }
     }
 
-    // پاکسازی مشتریان آزمایشی CRM
     const mRes = await fetch(`${BASE_URL}/api/crm?t=${Date.now()}`, {
       headers: { Cookie: cookie },
     }).then((r) => r.json()).catch(() => ({}));
@@ -112,6 +109,33 @@ async function gotoSafe(page, url, retries = 3) {
     }
   }
   throw lastErr;
+}
+
+async function loginAdminUi(page) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await gotoSafe(page, `${BASE_URL}/admin/login`);
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1000);
+
+    await page.locator('input[type="text"], input[name="username"]').first().fill(ADMIN_USER);
+    await page.locator('input[type="password"]').first().fill(ADMIN_PASS);
+
+    const loginRespPromise = page
+      .waitForResponse(
+        (r) => r.url().includes("/api/admin/login") && r.request().method() === "POST",
+        { timeout: 15000 }
+      )
+      .catch(() => null);
+
+    await page.locator('button[type="submit"]').first().click();
+    const resp = await loginRespPromise;
+
+    if (resp && resp.ok()) {
+      await page.waitForURL("**/admin/dashboard**", { timeout: 25000 });
+      return;
+    }
+  }
+  throw new Error("ورود گرافیکی به پنل مدیریت پس از ۳ تلاش انجام نشد");
 }
 
 async function dismissHeaderOverlay(page) {
@@ -186,13 +210,8 @@ async function dismissHeaderOverlay(page) {
       }
     }
 
-    // ورود گرافیکی به پنل مدیریت
-    await gotoSafe(page, `${BASE_URL}/admin/login`);
-    await page.waitForTimeout(800);
-    await page.locator('input[type="text"], input[name="username"]').first().fill(ADMIN_USER);
-    await page.locator('input[type="password"]').first().fill(ADMIN_PASS);
-    await page.locator('button[type="submit"]').first().click();
-    await page.waitForURL("**/admin/dashboard**", { timeout: 30000 });
+    // ورود گرافیکی ایمن پس از تکمیل Hydration
+    await loginAdminUi(page);
 
     const workspace = page.locator("#axon-admin-main-workspace");
 
@@ -432,7 +451,6 @@ async function dismissHeaderOverlay(page) {
 
       const modalBox = workspace.locator("div.fixed.inset-0.z-50").last();
 
-      // جابه‌جایی بین تب‌های داخل مودال کالا
       const imgTab = modalBox.locator("button").filter({ hasText: "🖼️ تصاویر" }).first();
       if ((await imgTab.count()) > 0) {
         await imgTab.click();
@@ -444,17 +462,15 @@ async function dismissHeaderOverlay(page) {
         await page.waitForTimeout(350);
       }
 
-      // پر کردن فیلدهای دقیق مودال
       const textInputs = modalBox.locator('input[type="text"]');
       await textInputs.nth(0).fill(uiProdTitle);
       await modalBox.locator('input[list="modal-cats"]').fill(uiProdCat);
 
       const numInputs = modalBox.locator('input[type="number"]');
-      await numInputs.nth(0).fill("250000"); // قیمت خرید
-      await numInputs.nth(2).fill("350000"); // قیمت فروش
-      await numInputs.nth(4).fill("7");      // موجودی
+      await numInputs.nth(0).fill("250000");
+      await numInputs.nth(2).fill("350000");
+      await numInputs.nth(4).fill("7");
 
-      // دکمه ثبت/ذخیره در فوتر مودال (آخرین دکمه مودال)
       const saveProdBtn = modalBox.locator("button").last();
       const createWait = page
         .waitForResponse(
@@ -469,7 +485,6 @@ async function dismissHeaderOverlay(page) {
       }
       await page.waitForTimeout(1200);
 
-      // تست تغییر قیمت گروهی (BulkPriceStockStudio) روی دسته‌بندی آزمایشی
       const bulkCatSelect = workspace
         .locator("select")
         .filter({ has: page.locator(`option[value="${uiProdCat}"]`) })
@@ -491,13 +506,11 @@ async function dismissHeaderOverlay(page) {
         }
       }
 
-      // تست حالت حذف گروهی
       await bulkModeBtn.click();
       await page.waitForTimeout(350);
       await bulkModeBtn.click();
       await page.waitForTimeout(350);
 
-      // جستجو و حذف کامل کالای آزمایشی
       const searchBox = workspace.locator('input[placeholder*="جستجو"]').first();
       if ((await searchBox.count()) > 0) {
         await searchBox.fill(uiProdTitle);
@@ -568,7 +581,6 @@ async function dismissHeaderOverlay(page) {
         throw new Error(`ثبت کوپن ناموفق: HTTP ${postRes?.status() || "TIMEOUT"}`);
       }
 
-      // انتظار برای رندر ردیف جدید یا رفرش صفحه در صورت تاخیر Realtime
       let row = workspace.locator("tr").filter({ hasText: couponCode }).first();
       try {
         await row.waitFor({ state: "visible", timeout: 5000 });
@@ -639,7 +651,6 @@ async function dismissHeaderOverlay(page) {
         throw new Error(`ثبت مشتری آزمایشی ناموفق: HTTP ${crmRes?.status() || "TIMEOUT"}`);
       }
 
-      // همگام‌سازی جدول مشتریان و جستجو بر اساس نام یکتا (custName)
       let row = workspace.locator("tr").filter({ hasText: custName }).first();
       try {
         await row.waitFor({ state: "visible", timeout: 5000 });
@@ -764,7 +775,6 @@ async function dismissHeaderOverlay(page) {
       pageErrors.length = 0;
       server500s.length = 0;
 
-      // ۱) تنظیمات جامع
       await gotoSafe(page, `${BASE_URL}/admin/settings`);
       const saveSettingsBtn = workspace.locator('form button[type="submit"]').first();
       await saveSettingsBtn.waitFor({ state: "visible", timeout: 25000 });
@@ -792,7 +802,6 @@ async function dismissHeaderOverlay(page) {
       }
       await page.waitForTimeout(500);
 
-      // ۲) بکاپ دیتابیس
       await gotoSafe(page, `${BASE_URL}/admin/backup`);
       const createBackupBtn = workspace
         .locator("button")
@@ -827,7 +836,6 @@ async function dismissHeaderOverlay(page) {
         await page.waitForTimeout(500);
       }
 
-      // ۳) مالی و انبار
       await gotoSafe(page, `${BASE_URL}/admin/financial`);
       await workspace.locator("button").first().waitFor({ state: "visible", timeout: 25000 });
       const finTabs = workspace.locator("button").filter({
@@ -839,7 +847,6 @@ async function dismissHeaderOverlay(page) {
         await page.waitForTimeout(300);
       }
 
-      // ۴) مانیتورینگ و تغییر پین
       await gotoSafe(page, `${BASE_URL}/admin/monitoring`);
       await page.waitForTimeout(800);
 

@@ -30,6 +30,61 @@ const ADMIN_PASS = String(
   ENV.E2E_ADMIN_PASSWORD || ENV.ADMIN_PASSWORD || ENV.ADMIN_MASTER_PIN || ""
 ).trim();
 
+async function cleanupLeftoverTestData() {
+  try {
+    const loginRes = await fetch(`${BASE_URL}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: ADMIN_USER, password: ADMIN_PASS }),
+    });
+    const loginJson = await loginRes.json().catch(() => ({}));
+    if (!loginJson?.token) return;
+    const cookie = `admin_session_token=${loginJson.token}`;
+
+    // پاکسازی محصولات آزمایشی
+    const pRes = await fetch(`${BASE_URL}/api/products?t=${Date.now()}`, {
+      headers: { Cookie: cookie },
+    }).then((r) => r.json()).catch(() => ({}));
+    const prods = Array.isArray(pRes?.data) ? pRes.data : Array.isArray(pRes?.products) ? pRes.products : [];
+    for (const p of prods) {
+      if (String(p.title || "").startsWith("محصول تست UI ")) {
+        await fetch(`${BASE_URL}/api/products?id=${encodeURIComponent(p.id)}`, {
+          method: "DELETE",
+          headers: { Cookie: cookie },
+        }).catch(() => {});
+      }
+    }
+
+    // پاکسازی کوپن‌های آزمایشی
+    const cRes = await fetch(`${BASE_URL}/api/admin/coupons?t=${Date.now()}`, {
+      headers: { Cookie: cookie },
+    }).then((r) => r.json()).catch(() => ({}));
+    const coupons = Array.isArray(cRes?.data) ? cRes.data : Array.isArray(cRes?.coupons) ? cRes.coupons : [];
+    for (const c of coupons) {
+      if (/^E2E\d{5}$/.test(String(c.code || ""))) {
+        await fetch(`${BASE_URL}/api/admin/coupons?id=${encodeURIComponent(c.id)}`, {
+          method: "DELETE",
+          headers: { Cookie: cookie },
+        }).catch(() => {});
+      }
+    }
+
+    // پاکسازی مشتریان آزمایشی CRM
+    const mRes = await fetch(`${BASE_URL}/api/crm?t=${Date.now()}`, {
+      headers: { Cookie: cookie },
+    }).then((r) => r.json()).catch(() => ({}));
+    const customers = Array.isArray(mRes?.data) ? mRes.data : Array.isArray(mRes?.customers) ? mRes.customers : [];
+    for (const cust of customers) {
+      if (String(cust.full_name || "").startsWith("مشتری تست UI ")) {
+        await fetch(`${BASE_URL}/api/crm?id=${encodeURIComponent(cust.id)}`, {
+          method: "DELETE",
+          headers: { Cookie: cookie },
+        }).catch(() => {});
+      }
+    }
+  } catch {}
+}
+
 async function launchBrowser() {
   for (const ch of ["msedge", "chrome", undefined]) {
     try {
@@ -77,6 +132,8 @@ async function dismissHeaderOverlay(page) {
     );
     process.exit(1);
   }
+
+  await cleanupLeftoverTestData();
 
   let browser;
   let passed = 0;
@@ -149,7 +206,6 @@ async function dismissHeaderOverlay(page) {
       await workspace.locator("button").first().waitFor({ state: "visible", timeout: 25000 });
       await dismissHeaderOverlay(page);
 
-      // تست جستجوی ماتریس بازار
       const marketInput = workspace.locator("input").first();
       if ((await marketInput.count()) > 0) {
         await marketInput.fill("آیفون");
@@ -161,7 +217,6 @@ async function dismissHeaderOverlay(page) {
         }
       }
 
-      // کلیک روی دکمه تولید برنامه رشد (نه دکمه تب اول!)
       const growthBtn = workspace.locator("button").filter({ hasText: /تولید برنامه/ }).first();
       if ((await growthBtn.count()) > 0) {
         const growthWait = page
@@ -175,14 +230,12 @@ async function dismissHeaderOverlay(page) {
         await page.waitForTimeout(600);
       }
 
-      // تب سئو
       const seoTab = workspace.locator("button").filter({ hasText: /سئو|SEO/ }).first();
       if ((await seoTab.count()) > 0) {
         await seoTab.click();
         await page.waitForTimeout(900);
       }
 
-      // تب کالبدشکافی 3D
       const teardownTab = workspace.locator("button").filter({ hasText: /کالبدشکافی/ }).first();
       if ((await teardownTab.count()) > 0) {
         await teardownTab.click();
@@ -201,7 +254,6 @@ async function dismissHeaderOverlay(page) {
         }
       }
 
-      // تب تنظیمات کلید API
       const apiKeyTab = workspace.locator("button").filter({ hasText: /کلید API|API Key/ }).first();
       if ((await apiKeyTab.count()) > 0) {
         await apiKeyTab.click();
@@ -336,7 +388,6 @@ async function dismissHeaderOverlay(page) {
       }
       await page.waitForTimeout(600);
 
-      // استودیوی پس‌زمینه و استایل (/admin/styles)
       await gotoSafe(page, `${BASE_URL}/admin/styles`);
       const saveBgBtn = workspace.locator('form button[type="submit"], button').filter({ hasText: /ذخیره/ }).first();
       await saveBgBtn.waitFor({ state: "visible", timeout: 25000 });
@@ -367,7 +418,6 @@ async function dismissHeaderOverlay(page) {
       server500s.length = 0;
       await gotoSafe(page, `${BASE_URL}/admin/products`);
 
-      // صبر برای پایان لودینگ کاتالوگ محصولات
       const bulkModeBtn = workspace.locator("button").filter({ hasText: "حذف گروهی" }).first();
       await bulkModeBtn.waitFor({ state: "visible", timeout: 30000 });
       await dismissHeaderOverlay(page);
@@ -376,7 +426,6 @@ async function dismissHeaderOverlay(page) {
       const uiProdTitle = `محصول تست UI ${tag}`;
       const uiProdCat = `__UI_CAT_${tag}__`;
 
-      // دکمه افزودن محصول دقیقاً دکمه قبلی «حذف گروهی» در نوار ابزار است
       const addProdBtn = bulkModeBtn.locator("xpath=preceding-sibling::button[1]");
       await addProdBtn.click();
       await page.waitForTimeout(600);
@@ -405,7 +454,8 @@ async function dismissHeaderOverlay(page) {
       await numInputs.nth(2).fill("350000"); // قیمت فروش
       await numInputs.nth(4).fill("7");      // موجودی
 
-      const saveProdBtn = modalBox.locator("button").filter({ hasText: /ذخیره/ }).last();
+      // دکمه ثبت/ذخیره در فوتر مودال (آخرین دکمه مودال)
+      const saveProdBtn = modalBox.locator("button").last();
       const createWait = page
         .waitForResponse(
           (r) => r.url().includes("/api/products") && r.request().method() === "POST",
@@ -452,7 +502,7 @@ async function dismissHeaderOverlay(page) {
       if ((await searchBox.count()) > 0) {
         await searchBox.fill(uiProdTitle);
         await dismissHeaderOverlay(page);
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(800);
       }
 
       const card = workspace.locator("div, tr").filter({ hasText: uiProdTitle }).first();
@@ -517,17 +567,21 @@ async function dismissHeaderOverlay(page) {
       if (!postRes || !postRes.ok()) {
         throw new Error(`ثبت کوپن ناموفق: HTTP ${postRes?.status() || "TIMEOUT"}`);
       }
-      await page.waitForTimeout(1000);
 
-      const row = workspace.locator("tr").filter({ hasText: couponCode }).first();
-      if ((await row.count()) === 0) {
-        throw new Error("کوپن جدید در جدول نمایش داده نشد");
+      // انتظار برای رندر ردیف جدید یا رفرش صفحه در صورت تاخیر Realtime
+      let row = workspace.locator("tr").filter({ hasText: couponCode }).first();
+      try {
+        await row.waitFor({ state: "visible", timeout: 5000 });
+      } catch {
+        await gotoSafe(page, `${BASE_URL}/admin/coupons`);
+        row = workspace.locator("tr").filter({ hasText: couponCode }).first();
+        await row.waitFor({ state: "visible", timeout: 15000 });
       }
 
       const toggleBtn = row.locator("button").filter({ hasText: /فعال|غیرفعال/ }).first();
       if ((await toggleBtn.count()) > 0) {
         await toggleBtn.click();
-        await page.waitForTimeout(700);
+        await page.waitForTimeout(800);
       }
 
       const delCouponBtn = row.locator("button").last();
@@ -566,11 +620,9 @@ async function dismissHeaderOverlay(page) {
       await page.waitForTimeout(500);
 
       const modal = page.locator("div.fixed").last();
-      const inputs = modal.locator('input[type="text"], input[type="tel"]');
-      if ((await inputs.count()) >= 2) {
-        await inputs.nth(0).fill(custName);
-        await inputs.nth(1).fill(custPhone);
-      }
+      await modal.locator('input[type="text"]').first().fill(custName);
+      await modal.locator('input[type="tel"]').first().fill(custPhone);
+
       const saveCustBtn = modal
         .locator('form button[type="submit"]')
         .filter({ hasText: "💾 ذخیره پرونده در دیتابیس CRM" })
@@ -586,19 +638,25 @@ async function dismissHeaderOverlay(page) {
       if (!crmRes || !crmRes.ok()) {
         throw new Error(`ثبت مشتری آزمایشی ناموفق: HTTP ${crmRes?.status() || "TIMEOUT"}`);
       }
-      await page.waitForTimeout(1000);
+
+      // همگام‌سازی جدول مشتریان و جستجو بر اساس نام یکتا (custName)
+      let row = workspace.locator("tr").filter({ hasText: custName }).first();
+      try {
+        await row.waitFor({ state: "visible", timeout: 5000 });
+      } catch {
+        await gotoSafe(page, `${BASE_URL}/admin/customers`);
+        await workspace.locator("button").filter({ hasText: "افزودن دستی مخاطب" }).first().waitFor({ state: "visible", timeout: 20000 });
+      }
 
       const searchInput = workspace.locator('input[placeholder*="جستجو"]').first();
       if ((await searchInput.count()) > 0) {
-        await searchInput.fill(custPhone);
+        await searchInput.fill(custName);
         await dismissHeaderOverlay(page);
         await page.waitForTimeout(600);
       }
 
-      const row = workspace.locator("tr").filter({ hasText: custPhone }).first();
-      if ((await row.count()) === 0) {
-        throw new Error("مشتری آزمایشی در جدول CRM یافت نشد");
-      }
+      row = workspace.locator("tr").filter({ hasText: custName }).first();
+      await row.waitFor({ state: "visible", timeout: 15000 });
 
       const walletBtn = row.locator("button").filter({ hasText: /کیف پول|💰/ }).first();
       if ((await walletBtn.count()) > 0) {
@@ -801,6 +859,7 @@ async function dismissHeaderOverlay(page) {
     await context.close();
   } finally {
     if (browser) await browser.close().catch(() => {});
+    await cleanupLeftoverTestData();
   }
 
   const sec = ((Date.now() - startedAt) / 1000).toFixed(1);

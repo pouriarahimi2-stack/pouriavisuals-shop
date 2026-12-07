@@ -1,10 +1,7 @@
 // File Path: app/blog/[id]/opengraph-image.tsx
-import fs from "fs";
-import path from "path";
 import { ImageResponse } from "next/og";
-import { supabaseAdmin } from "@/lib/supabaseServer";
 
-export const runtime = "nodejs";
+export const runtime = "edge";
 export const alt = "مجله تخصصی فناوری آکسون کور";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -12,48 +9,40 @@ export const contentType = "image/png";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-let cachedLocalBlogFont: ArrayBuffer | null = null;
+let cachedBlogFont: ArrayBuffer | null = null;
 
-function getLocalFontBuffer(): ArrayBuffer | null {
-  if (cachedLocalBlogFont) return cachedLocalBlogFont;
+async function getPersianFont(baseUrl: string): Promise<ArrayBuffer | null> {
+  if (cachedBlogFont) return cachedBlogFont;
   try {
-    const fontPath = path.join(
-      process.cwd(),
-      "public",
-      "fonts",
-      "Vazirmatn-Bold.ttf"
-    );
-    if (fs.existsSync(fontPath)) {
-      const buf = fs.readFileSync(fontPath);
-      cachedLocalBlogFont = buf.buffer.slice(
-        buf.byteOffset,
-        buf.byteOffset + buf.byteLength
-      );
-      return cachedLocalBlogFont;
+    const res = await fetch(`${baseUrl}/fonts/Vazirmatn-Bold.ttf`, {
+      signal: AbortSignal.timeout(2500),
+    });
+    if (res.ok) {
+      cachedBlogFont = await res.arrayBuffer();
+      return cachedBlogFont;
     }
   } catch {}
   return null;
 }
 
-async function fetchBinaryImage(url: string): Promise<ArrayBuffer | null> {
-  if (!url || !url.startsWith("http")) return null;
+async function resolveSupportedImageUrl(rawUrl: string): Promise<string> {
+  if (!rawUrl || !rawUrl.startsWith("http")) return "";
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return null;
+    const res = await fetch(rawUrl, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return "";
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
-      !ct.includes("image/png") &&
-      !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg")
+      ct.includes("image/png") ||
+      ct.includes("image/jpeg") ||
+      ct.includes("image/jpg")
     ) {
-      return null;
+      return rawUrl;
     }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
-    return buf;
-  } catch {
-    return null;
-  }
+  } catch {}
+  return "";
 }
 
 export default async function BlogOpenGraphImage({
@@ -61,7 +50,11 @@ export default async function BlogOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const fontData = getLocalFontBuffer();
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || "https://axoncore.ir"
+  ).replace(/\/+$/, "");
+
+  const fontData = await getPersianFont(baseUrl);
   const fontOptions = fontData
     ? [
         {
@@ -76,23 +69,30 @@ export default async function BlogOpenGraphImage({
   try {
     const { id } = await params;
     const decoded = decodeURIComponent(String(id || "")).trim();
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
-    let post: any = null;
-    if (UUID_REGEX.test(decoded)) {
-      const { data } = await supabaseAdmin
-        .from("posts")
-        .select("title, category, image_url")
-        .eq("id", decoded)
-        .maybeSingle();
-      post = data;
-    }
-    if (!post) {
-      const { data } = await supabaseAdmin
-        .from("posts")
-        .select("title, category, image_url")
-        .eq("slug", decoded)
-        .maybeSingle();
-      post = data;
+    let post: Record<string, unknown> | null = null;
+
+    if (supabaseUrl && serviceKey && decoded) {
+      const filterCol = UUID_REGEX.test(decoded) ? "id" : "slug";
+      const dbRes = await fetch(
+        `${supabaseUrl}/rest/v1/posts?${filterCol}=eq.${encodeURIComponent(decoded)}&select=title,category,image_url&limit=1`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (dbRes.ok) {
+        const rows = await dbRes.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          post = rows[0];
+        }
+      }
     }
 
     const title = String(
@@ -103,9 +103,9 @@ export default async function BlogOpenGraphImage({
       typeof post?.image_url === "string" && post.image_url.startsWith("http")
         ? post.image_url
         : "";
-    const coverBuffer = await fetchBinaryImage(rawCover);
+    const safeCoverUrl = await resolveSupportedImageUrl(rawCover);
 
-    const imgResponse = new ImageResponse(
+    return new ImageResponse(
       (
         <div
           style={{
@@ -135,9 +135,9 @@ export default async function BlogOpenGraphImage({
               overflow: "hidden",
             }}
           >
-            {coverBuffer ? (
+            {safeCoverUrl ? (
               <img
-                src={coverBuffer as any}
+                src={safeCoverUrl}
                 alt={title}
                 width={420}
                 height={460}
@@ -226,20 +226,14 @@ export default async function BlogOpenGraphImage({
       {
         ...size,
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
+        headers: {
+          "Cache-Control":
+            "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+        },
       }
     );
-
-    const pngBuffer = await imgResponse.arrayBuffer();
-    return new Response(pngBuffer, {
-      status: 200,
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control":
-          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-      },
-    });
   } catch {
-    const fallback = new ImageResponse(
+    return new ImageResponse(
       (
         <div
           style={{
@@ -259,10 +253,5 @@ export default async function BlogOpenGraphImage({
       ),
       { ...size }
     );
-    const fallbackBuf = await fallback.arrayBuffer();
-    return new Response(fallbackBuf, {
-      status: 200,
-      headers: { "Content-Type": "image/png" },
-    });
   }
 }

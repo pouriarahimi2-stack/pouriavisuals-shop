@@ -1,57 +1,45 @@
 // File Path: app/products/[id]/opengraph-image.tsx
-import fs from "fs";
-import path from "path";
 import { ImageResponse } from "next/og";
-import { supabaseAdmin } from "@/lib/supabaseServer";
-import { unpackProductRow } from "@/lib/productUnpacker";
 
-export const runtime = "nodejs";
+export const runtime = "edge";
 export const alt = "مشخصات و قیمت محصول در آکسون کور";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-let cachedLocalFont: ArrayBuffer | null = null;
+let cachedFont: ArrayBuffer | null = null;
 
-function getLocalFontBuffer(): ArrayBuffer | null {
-  if (cachedLocalFont) return cachedLocalFont;
+async function getPersianFont(baseUrl: string): Promise<ArrayBuffer | null> {
+  if (cachedFont) return cachedFont;
   try {
-    const fontPath = path.join(
-      process.cwd(),
-      "public",
-      "fonts",
-      "Vazirmatn-Bold.ttf"
-    );
-    if (fs.existsSync(fontPath)) {
-      const buf = fs.readFileSync(fontPath);
-      cachedLocalFont = buf.buffer.slice(
-        buf.byteOffset,
-        buf.byteOffset + buf.byteLength
-      );
-      return cachedLocalFont;
+    const res = await fetch(`${baseUrl}/fonts/Vazirmatn-Bold.ttf`, {
+      signal: AbortSignal.timeout(2500),
+    });
+    if (res.ok) {
+      cachedFont = await res.arrayBuffer();
+      return cachedFont;
     }
   } catch {}
   return null;
 }
 
-async function fetchBinaryImage(url: string): Promise<ArrayBuffer | null> {
-  if (!url || !url.startsWith("http")) return null;
+async function resolveSupportedImageUrl(rawUrl: string): Promise<string> {
+  if (!rawUrl || !rawUrl.startsWith("http")) return "";
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return null;
+    const res = await fetch(rawUrl, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return "";
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
-      !ct.includes("image/png") &&
-      !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg")
+      ct.includes("image/png") ||
+      ct.includes("image/jpeg") ||
+      ct.includes("image/jpg")
     ) {
-      return null;
+      return rawUrl;
     }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
-    return buf;
-  } catch {
-    return null;
-  }
+  } catch {}
+  return "";
 }
 
 export default async function ProductOpenGraphImage({
@@ -59,7 +47,11 @@ export default async function ProductOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const fontData = getLocalFontBuffer();
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || "https://axoncore.ir"
+  ).replace(/\/+$/, "");
+
+  const fontData = await getPersianFont(baseUrl);
   const fontOptions = fontData
     ? [
         {
@@ -73,30 +65,66 @@ export default async function ProductOpenGraphImage({
 
   try {
     const { id } = await params;
-    const { data: rawProd } = await supabaseAdmin
-      .from("products")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
-    const product = rawProd ? unpackProductRow(rawProd) : null;
+    let product: Record<string, unknown> | null = null;
+
+    if (supabaseUrl && serviceKey && id) {
+      const dbRes = await fetch(
+        `${supabaseUrl}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (dbRes.ok) {
+        const rows = await dbRes.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          product = rows[0];
+        }
+      }
+    }
+
     const title = String(
       product?.title || product?.name || "تجهیزات هوشمند و کالای دیجیتال"
     ).slice(0, 75);
     const category = String(product?.category || "AXON CORE STORE");
-    const finalPrice = Number(product?.discount_price || product?.price || 0);
+    const basePrice = Number(product?.price || 0);
+    const discPrice = Number(product?.discount_price || 0);
+    const finalPrice =
+      discPrice > 0 && discPrice < basePrice ? discPrice : basePrice;
     const isAvailable =
       product?.is_available !== false &&
-      Number(product?.stock ?? 0) > 0 &&
+      Number(product?.stock ?? 1) > 0 &&
       finalPrice > 0;
 
-    const rawImg =
+    let rawImg =
       typeof product?.image === "string" && product.image.startsWith("http")
         ? product.image
         : "";
-    const imgBuffer = await fetchBinaryImage(rawImg);
 
-    const imgResponse = new ImageResponse(
+    if (!rawImg && typeof product?.description === "string") {
+      const metaMatch = product.description.match(
+        /<!--MEDIA_METADATA:(.*?)-->/
+      );
+      if (metaMatch && metaMatch[1]) {
+        try {
+          const parsed = JSON.parse(metaMatch[1]);
+          if (Array.isArray(parsed.images) && parsed.images[0]) {
+            rawImg = String(parsed.images[0]);
+          }
+        } catch {}
+      }
+    }
+
+    const safeImgUrl = await resolveSupportedImageUrl(rawImg);
+
+    return new ImageResponse(
       (
         <div
           style={{
@@ -126,9 +154,9 @@ export default async function ProductOpenGraphImage({
               padding: "24px",
             }}
           >
-            {imgBuffer ? (
+            {safeImgUrl ? (
               <img
-                src={imgBuffer as any}
+                src={safeImgUrl}
                 alt={title}
                 width={340}
                 height={340}
@@ -252,20 +280,14 @@ export default async function ProductOpenGraphImage({
       {
         ...size,
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
+        headers: {
+          "Cache-Control":
+            "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+        },
       }
     );
-
-    const pngBuffer = await imgResponse.arrayBuffer();
-    return new Response(pngBuffer, {
-      status: 200,
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control":
-          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-      },
-    });
   } catch {
-    const fallback = new ImageResponse(
+    return new ImageResponse(
       (
         <div
           style={{
@@ -285,10 +307,5 @@ export default async function ProductOpenGraphImage({
       ),
       { ...size }
     );
-    const fallbackBuf = await fallback.arrayBuffer();
-    return new Response(fallbackBuf, {
-      status: 200,
-      headers: { "Content-Type": "image/png" },
-    });
   }
 }

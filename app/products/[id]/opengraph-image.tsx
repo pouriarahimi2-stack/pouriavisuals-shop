@@ -1,4 +1,6 @@
 // File Path: app/products/[id]/opengraph-image.tsx
+import fs from "fs";
+import path from "path";
 import { ImageResponse } from "next/og";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { unpackProductRow } from "@/lib/productUnpacker";
@@ -8,43 +10,47 @@ export const alt = "مشخصات و قیمت محصول در آکسون کور";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-let cachedFontData: ArrayBuffer | null = null;
+let cachedLocalFont: ArrayBuffer | null = null;
 
-async function loadPersianFont(): Promise<ArrayBuffer | null> {
-  if (cachedFontData) return cachedFontData;
+function getLocalFontBuffer(): ArrayBuffer | null {
+  if (cachedLocalFont) return cachedLocalFont;
   try {
-    const res = await fetch(
-      "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-Bold.ttf",
-      { signal: AbortSignal.timeout(3000) }
+    const fontPath = path.join(
+      process.cwd(),
+      "public",
+      "fonts",
+      "Vazirmatn-Bold.ttf"
     );
-    if (res.ok) {
-      cachedFontData = await res.arrayBuffer();
-      return cachedFontData;
+    if (fs.existsSync(fontPath)) {
+      const buf = fs.readFileSync(fontPath);
+      cachedLocalFont = buf.buffer.slice(
+        buf.byteOffset,
+        buf.byteOffset + buf.byteLength
+      );
+      return cachedLocalFont;
     }
   } catch {}
   return null;
 }
 
-async function loadSafeImageDataUri(url: string): Promise<string> {
-  if (!url || !url.startsWith("http")) return "";
+async function fetchBinaryImage(url: string): Promise<ArrayBuffer | null> {
+  if (!url || !url.startsWith("http")) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
-    if (!res.ok) return "";
+    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
       !ct.includes("image/png") &&
       !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg") &&
-      !ct.includes("image/gif")
+      !ct.includes("image/jpg")
     ) {
-      return "";
+      return null;
     }
     const buf = await res.arrayBuffer();
-    if (buf.byteLength > 3 * 1024 * 1024) return "";
-    const b64 = Buffer.from(buf).toString("base64");
-    return `data:${ct.split(";")[0]};base64,${b64}`;
+    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
+    return buf;
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -53,7 +59,7 @@ export default async function ProductOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const fontData = await loadPersianFont();
+  const fontData = getLocalFontBuffer();
   const fontOptions = fontData
     ? [
         {
@@ -83,13 +89,14 @@ export default async function ProductOpenGraphImage({
       product?.is_available !== false &&
       Number(product?.stock ?? 0) > 0 &&
       finalPrice > 0;
+
     const rawImg =
       typeof product?.image === "string" && product.image.startsWith("http")
         ? product.image
         : "";
-    const safeImgUri = await loadSafeImageDataUri(rawImg);
+    const imgBuffer = await fetchBinaryImage(rawImg);
 
-    return new ImageResponse(
+    const imgResponse = new ImageResponse(
       (
         <div
           style={{
@@ -106,7 +113,6 @@ export default async function ProductOpenGraphImage({
             fontFamily: fontData ? "Vazirmatn" : "sans-serif",
           }}
         >
-          {/* کادر تصویر محصول */}
           <div
             style={{
               width: "400px",
@@ -117,17 +123,16 @@ export default async function ProductOpenGraphImage({
               background: "rgba(255,255,255,0.06)",
               borderRadius: "36px",
               border: "2px solid rgba(56,189,248,0.35)",
-              overflow: "hidden",
               padding: "24px",
             }}
           >
-            {safeImgUri ? (
+            {imgBuffer ? (
               <img
-                src={safeImgUri}
+                src={imgBuffer as any}
                 alt={title}
+                width={340}
+                height={340}
                 style={{
-                  width: "100%",
-                  height: "100%",
                   objectFit: "contain",
                   borderRadius: "24px",
                 }}
@@ -150,7 +155,6 @@ export default async function ProductOpenGraphImage({
             )}
           </div>
 
-          {/* اطلاعات محصول، دسته‌بندی و قیمت */}
           <div
             style={{
               width: "620px",
@@ -199,7 +203,7 @@ export default async function ProductOpenGraphImage({
             <div
               style={{
                 display: "flex",
-                fontSize: 38,
+                fontSize: 36,
                 fontWeight: 900,
                 lineHeight: 1.4,
                 color: "#f8fafc",
@@ -250,15 +254,24 @@ export default async function ProductOpenGraphImage({
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
       }
     );
+
+    const pngBuffer = await imgResponse.arrayBuffer();
+    return new Response(pngBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control":
+          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      },
+    });
   } catch {
-    return new ImageResponse(
+    const fallback = new ImageResponse(
       (
         <div
           style={{
             width: "100%",
             height: "100%",
             display: "flex",
-            flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
             background: "#090d16",
@@ -272,5 +285,10 @@ export default async function ProductOpenGraphImage({
       ),
       { ...size }
     );
+    const fallbackBuf = await fallback.arrayBuffer();
+    return new Response(fallbackBuf, {
+      status: 200,
+      headers: { "Content-Type": "image/png" },
+    });
   }
 }

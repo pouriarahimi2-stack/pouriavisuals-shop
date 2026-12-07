@@ -1,4 +1,6 @@
 // File Path: app/blog/[id]/opengraph-image.tsx
+import fs from "fs";
+import path from "path";
 import { ImageResponse } from "next/og";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 
@@ -10,43 +12,47 @@ export const contentType = "image/png";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-let cachedBlogFontData: ArrayBuffer | null = null;
+let cachedLocalBlogFont: ArrayBuffer | null = null;
 
-async function loadPersianFont(): Promise<ArrayBuffer | null> {
-  if (cachedBlogFontData) return cachedBlogFontData;
+function getLocalFontBuffer(): ArrayBuffer | null {
+  if (cachedLocalBlogFont) return cachedLocalBlogFont;
   try {
-    const res = await fetch(
-      "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-Bold.ttf",
-      { signal: AbortSignal.timeout(3000) }
+    const fontPath = path.join(
+      process.cwd(),
+      "public",
+      "fonts",
+      "Vazirmatn-Bold.ttf"
     );
-    if (res.ok) {
-      cachedBlogFontData = await res.arrayBuffer();
-      return cachedBlogFontData;
+    if (fs.existsSync(fontPath)) {
+      const buf = fs.readFileSync(fontPath);
+      cachedLocalBlogFont = buf.buffer.slice(
+        buf.byteOffset,
+        buf.byteOffset + buf.byteLength
+      );
+      return cachedLocalBlogFont;
     }
   } catch {}
   return null;
 }
 
-async function loadSafeImageDataUri(url: string): Promise<string> {
-  if (!url || !url.startsWith("http")) return "";
+async function fetchBinaryImage(url: string): Promise<ArrayBuffer | null> {
+  if (!url || !url.startsWith("http")) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
-    if (!res.ok) return "";
+    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
       !ct.includes("image/png") &&
       !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg") &&
-      !ct.includes("image/gif")
+      !ct.includes("image/jpg")
     ) {
-      return "";
+      return null;
     }
     const buf = await res.arrayBuffer();
-    if (buf.byteLength > 3 * 1024 * 1024) return "";
-    const b64 = Buffer.from(buf).toString("base64");
-    return `data:${ct.split(";")[0]};base64,${b64}`;
+    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
+    return buf;
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -55,7 +61,7 @@ export default async function BlogOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const fontData = await loadPersianFont();
+  const fontData = getLocalFontBuffer();
   const fontOptions = fontData
     ? [
         {
@@ -97,9 +103,9 @@ export default async function BlogOpenGraphImage({
       typeof post?.image_url === "string" && post.image_url.startsWith("http")
         ? post.image_url
         : "";
-    const safeCoverUri = await loadSafeImageDataUri(rawCover);
+    const coverBuffer = await fetchBinaryImage(rawCover);
 
-    return new ImageResponse(
+    const imgResponse = new ImageResponse(
       (
         <div
           style={{
@@ -129,13 +135,13 @@ export default async function BlogOpenGraphImage({
               overflow: "hidden",
             }}
           >
-            {safeCoverUri ? (
+            {coverBuffer ? (
               <img
-                src={safeCoverUri}
+                src={coverBuffer as any}
                 alt={title}
+                width={420}
+                height={460}
                 style={{
-                  width: "100%",
-                  height: "100%",
                   objectFit: "cover",
                 }}
               />
@@ -222,8 +228,18 @@ export default async function BlogOpenGraphImage({
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
       }
     );
+
+    const pngBuffer = await imgResponse.arrayBuffer();
+    return new Response(pngBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Cache-Control":
+          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      },
+    });
   } catch {
-    return new ImageResponse(
+    const fallback = new ImageResponse(
       (
         <div
           style={{
@@ -243,5 +259,10 @@ export default async function BlogOpenGraphImage({
       ),
       { ...size }
     );
+    const fallbackBuf = await fallback.arrayBuffer();
+    return new Response(fallbackBuf, {
+      status: 200,
+      headers: { "Content-Type": "image/png" },
+    });
   }
 }

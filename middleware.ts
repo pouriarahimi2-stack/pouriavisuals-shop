@@ -137,7 +137,11 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  if (!pathname.startsWith("/api") && req.method === "GET") {
+  if (
+    !pathname.startsWith("/api") &&
+    !pathname.endsWith("/opengraph-image") &&
+    req.method === "GET"
+  ) {
     const normalizedPath = normalizeRoutePath(pathname);
     const rules = await getActiveRedirectRules(req.nextUrl.origin);
     const matchedRule = rules.find((r) => r.fromPath === normalizedPath);

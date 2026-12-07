@@ -1,3 +1,4 @@
+// File Path: next.config.ts
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
@@ -7,6 +8,10 @@ const nextConfig: NextConfig = {
   },
   typescript: {
     ignoreBuildErrors: false,
+  },
+  outputFileTracingIncludes: {
+    "/products/[id]/opengraph-image": ["./public/fonts/Vazirmatn-Bold.ttf"],
+    "/blog/[id]/opengraph-image": ["./public/fonts/Vazirmatn-Bold.ttf"],
   },
   images: {
     unoptimized: false,

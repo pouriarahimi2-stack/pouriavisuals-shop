@@ -15,29 +15,6 @@ const bundledBlogFontPromise = fetch(
   .then((res) => (res.ok ? res.arrayBuffer() : null))
   .catch(() => null);
 
-async function fetchImageBuffer(rawUrl: string): Promise<ArrayBuffer | null> {
-  if (!rawUrl || !rawUrl.startsWith("http")) return null;
-  try {
-    const res = await fetch(rawUrl, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return null;
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (
-      !ct.includes("image/png") &&
-      !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg")
-    ) {
-      return null;
-    }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
-    return buf;
-  } catch {
-    return null;
-  }
-}
-
 export default async function BlogOpenGraphImage({
   params,
 }: {
@@ -66,7 +43,7 @@ export default async function BlogOpenGraphImage({
     if (supabaseUrl && serviceKey && decoded) {
       const filterCol = UUID_REGEX.test(decoded) ? "id" : "slug";
       const dbRes = await fetch(
-        `${supabaseUrl}/rest/v1/posts?${filterCol}=eq.${encodeURIComponent(decoded)}&select=title,category,image_url&limit=1`,
+        `${supabaseUrl}/rest/v1/posts?${filterCol}=eq.${encodeURIComponent(decoded)}&select=title,category,author&limit=1`,
         {
           headers: {
             apikey: serviceKey,
@@ -86,13 +63,9 @@ export default async function BlogOpenGraphImage({
 
     const title = String(
       post?.title || "مجله تخصصی فناوری و راهنمای خرید کالای دیجیتال"
-    ).slice(0, 85);
+    ).slice(0, 90);
     const category = String(post?.category || "AXON CORE EDITORIAL");
-    const rawCover =
-      typeof post?.image_url === "string" && post.image_url.startsWith("http")
-        ? post.image_url
-        : "";
-    const coverBuffer = await fetchImageBuffer(rawCover);
+    const author = String(post?.author || "تحریریه فنی آکسون کور");
 
     const imgRes = new ImageResponse(
       (
@@ -101,114 +74,103 @@ export default async function BlogOpenGraphImage({
             width: "100%",
             height: "100%",
             display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
+            flexDirection: "column",
             justifyContent: "space-between",
             background: "#090d16",
             color: "#ffffff",
-            padding: "56px 64px",
+            padding: "56px 68px",
             fontFamily: fontData ? "Vazirmatn" : "sans-serif",
           }}
         >
+          {/* نوار بالای کارت */}
           <div
             style={{
-              width: "360px",
-              height: "420px",
+              width: "100%",
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
-              background: "#111827",
-              borderRadius: "32px",
-              border: "2px solid #6366f1",
-              overflow: "hidden",
-            }}
-          >
-            {coverBuffer ? (
-              <img
-                src={coverBuffer as any}
-                alt={title}
-                width={320}
-                height={360}
-                style={{
-                  objectFit: "cover",
-                  borderRadius: "20px",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: "12px",
-                  color: "#818cf8",
-                }}
-              >
-                <span style={{ fontSize: 34, fontWeight: 900 }}>
-                  AXON MAGAZINE
-                </span>
-                <span style={{ fontSize: 18, color: "#94a3b8" }}>
-                  TECH REVIEWS & GUIDES
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div
-            style={{
-              width: "660px",
-              height: "420px",
-              display: "flex",
-              flexDirection: "column",
               justifyContent: "space-between",
-              alignItems: "flex-end",
-              textAlign: "right",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <span
-                style={{
-                  background: "#1e1b4b",
-                  color: "#a5b4fc",
-                  border: "1px solid #6366f1",
-                  padding: "8px 20px",
-                  borderRadius: "999px",
-                  fontSize: 20,
-                  fontWeight: 800,
-                }}
-              >
-                {category}
-              </span>
-            </div>
-
             <div
               style={{
                 display: "flex",
-                fontSize: 36,
+                alignItems: "center",
+                gap: "12px",
+                background: "#0f172a",
+                border: "2px solid #6366f1",
+                padding: "10px 24px",
+                borderRadius: "999px",
+              }}
+            >
+              <span style={{ fontSize: 22, fontWeight: 900, color: "#818cf8" }}>
+                AXON MAGAZINE
+              </span>
+              <span style={{ fontSize: 18, color: "#94a3b8" }}>|</span>
+              <span style={{ fontSize: 18, color: "#e2e8f0" }}>
+                AXONCORE.IR
+              </span>
+            </div>
+
+            <span
+              style={{
+                background: "#1e1b4b",
+                color: "#a5b4fc",
+                border: "1px solid #6366f1",
+                padding: "10px 24px",
+                borderRadius: "999px",
+                fontSize: 22,
+                fontWeight: 800,
+              }}
+            >
+              {category}
+            </span>
+          </div>
+
+          {/* عنوان مقاله */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              textAlign: "right",
+              gap: "16px",
+              background: "#0f172a",
+              border: "1px solid #1e293b",
+              borderRadius: "28px",
+              padding: "36px 40px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                fontSize: 38,
                 fontWeight: 900,
-                lineHeight: 1.45,
+                lineHeight: 1.5,
                 color: "#f8fafc",
               }}
             >
               {title}
             </div>
+          </div>
 
-            <div
-              style={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                borderTop: "1px solid #334155",
-                paddingTop: "20px",
-                fontSize: 22,
-                fontWeight: 800,
-                color: "#38bdf8",
-              }}
-            >
-              <span>AXONCORE.IR / BLOG</span>
-              <span>مجله تخصصی آکسون کور</span>
-            </div>
+          {/* نوار پایین کارت */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              background: "#0f172a",
+              border: "2px solid #1e293b",
+              borderRadius: "24px",
+              padding: "22px 32px",
+              fontSize: 22,
+              fontWeight: 800,
+            }}
+          >
+            <span style={{ color: "#94a3b8" }}>{author}</span>
+            <span style={{ color: "#38bdf8" }}>مجله تخصصی آکسون کور</span>
           </div>
         </div>
       ),

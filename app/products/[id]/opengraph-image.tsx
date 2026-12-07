@@ -12,29 +12,6 @@ const bundledFontPromise = fetch(
   .then((res) => (res.ok ? res.arrayBuffer() : null))
   .catch(() => null);
 
-async function fetchImageBuffer(rawUrl: string): Promise<ArrayBuffer | null> {
-  if (!rawUrl || !rawUrl.startsWith("http")) return null;
-  try {
-    const res = await fetch(rawUrl, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return null;
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (
-      !ct.includes("image/png") &&
-      !ct.includes("image/jpeg") &&
-      !ct.includes("image/jpg")
-    ) {
-      return null;
-    }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
-    return buf;
-  } catch {
-    return null;
-  }
-}
-
 export default async function ProductOpenGraphImage({
   params,
 }: {
@@ -61,7 +38,7 @@ export default async function ProductOpenGraphImage({
 
     if (supabaseUrl && serviceKey && id) {
       const dbRes = await fetch(
-        `${supabaseUrl}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=*&limit=1`,
+        `${supabaseUrl}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=title,name,category,price,discount_price,stock,is_available,warranty&limit=1`,
         {
           headers: {
             apikey: serviceKey,
@@ -81,8 +58,11 @@ export default async function ProductOpenGraphImage({
 
     const title = String(
       product?.title || product?.name || "تجهیزات هوشمند و کالای دیجیتال"
-    ).slice(0, 75);
+    ).slice(0, 80);
     const category = String(product?.category || "AXON CORE STORE");
+    const warranty = String(
+      product?.warranty || "تضمین اصالت فیزیکی و ارسال سریع"
+    ).slice(0, 45);
     const basePrice = Number(product?.price || 0);
     const discPrice = Number(product?.discount_price || 0);
     const finalPrice =
@@ -92,27 +72,6 @@ export default async function ProductOpenGraphImage({
       Number(product?.stock ?? 1) > 0 &&
       finalPrice > 0;
 
-    let rawImg =
-      typeof product?.image === "string" && product.image.startsWith("http")
-        ? product.image
-        : "";
-
-    if (!rawImg && typeof product?.description === "string") {
-      const metaMatch = product.description.match(
-        /<!--MEDIA_METADATA:(.*?)-->/
-      );
-      if (metaMatch && metaMatch[1]) {
-        try {
-          const parsed = JSON.parse(metaMatch[1]);
-          if (Array.isArray(parsed.images) && parsed.images[0]) {
-            rawImg = String(parsed.images[0]);
-          }
-        } catch {}
-      }
-    }
-
-    const imgBuffer = await fetchImageBuffer(rawImg);
-
     const imgRes = new ImageResponse(
       (
         <div
@@ -120,66 +79,21 @@ export default async function ProductOpenGraphImage({
             width: "100%",
             height: "100%",
             display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
+            flexDirection: "column",
             justifyContent: "space-between",
             background: "#090d16",
             color: "#ffffff",
-            padding: "56px 64px",
+            padding: "56px 68px",
             fontFamily: fontData ? "Vazirmatn" : "sans-serif",
           }}
         >
+          {/* نوار بالای کارت: برند و دسته‌بندی */}
           <div
             style={{
-              width: "360px",
-              height: "420px",
+              width: "100%",
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
-              background: "#111827",
-              borderRadius: "32px",
-              border: "2px solid #0284c7",
-              padding: "24px",
-            }}
-          >
-            {imgBuffer ? (
-              <img
-                src={imgBuffer as any}
-                alt={title}
-                width={260}
-                height={260}
-                style={{
-                  objectFit: "contain",
-                  borderRadius: "20px",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: "12px",
-                  color: "#38bdf8",
-                }}
-              >
-                <span style={{ fontSize: 36, fontWeight: 900 }}>AXON CORE</span>
-                <span style={{ fontSize: 18, color: "#94a3b8" }}>
-                  TECH & GADGETS
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div
-            style={{
-              width: "660px",
-              height: "420px",
-              display: "flex",
-              flexDirection: "column",
               justifyContent: "space-between",
-              alignItems: "flex-end",
-              textAlign: "right",
             }}
           >
             <div
@@ -187,81 +101,107 @@ export default async function ProductOpenGraphImage({
                 display: "flex",
                 alignItems: "center",
                 gap: "12px",
+                background: "#0f172a",
+                border: "2px solid #0284c7",
+                padding: "10px 24px",
+                borderRadius: "999px",
               }}
             >
-              <span
-                style={{
-                  background: "#0c4a6e",
-                  color: "#38bdf8",
-                  border: "1px solid #0284c7",
-                  padding: "8px 20px",
-                  borderRadius: "999px",
-                  fontSize: 20,
-                  fontWeight: 800,
-                }}
-              >
-                {category}
+              <span style={{ fontSize: 22, fontWeight: 900, color: "#38bdf8" }}>
+                AXON CORE
               </span>
-              <span
-                style={{
-                  background: "#1e293b",
-                  color: "#e2e8f0",
-                  padding: "8px 20px",
-                  borderRadius: "999px",
-                  fontSize: 18,
-                  fontWeight: 800,
-                }}
-              >
+              <span style={{ fontSize: 18, color: "#94a3b8" }}>|</span>
+              <span style={{ fontSize: 18, color: "#e2e8f0" }}>
                 AXONCORE.IR
               </span>
             </div>
 
+            <span
+              style={{
+                background: "#0c4a6e",
+                color: "#38bdf8",
+                border: "1px solid #0284c7",
+                padding: "10px 24px",
+                borderRadius: "999px",
+                fontSize: 22,
+                fontWeight: 800,
+              }}
+            >
+              {category}
+            </span>
+          </div>
+
+          {/* عنوان محصول */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              textAlign: "right",
+              gap: "16px",
+              background: "#0f172a",
+              border: "1px solid #1e293b",
+              borderRadius: "28px",
+              padding: "36px 40px",
+            }}
+          >
             <div
               style={{
                 display: "flex",
-                fontSize: 36,
+                fontSize: 40,
                 fontWeight: 900,
-                lineHeight: 1.4,
+                lineHeight: 1.45,
                 color: "#f8fafc",
               }}
             >
               {title}
             </div>
-
             <div
               style={{
-                width: "100%",
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                background: "#111827",
-                border: "1px solid #334155",
-                borderRadius: "24px",
-                padding: "20px 28px",
+                fontSize: 20,
+                color: "#94a3b8",
               }}
             >
-              <span
-                style={{
-                  fontSize: 22,
-                  fontWeight: 800,
-                  color: isAvailable ? "#34d399" : "#fb7185",
-                }}
-              >
-                {isAvailable ? "موجود و آماده ارسال" : "ناموجود"}
-              </span>
-
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: 900,
-                  color: "#38bdf8",
-                }}
-              >
-                {isAvailable
-                  ? `${finalPrice.toLocaleString("en-US")} تومان`
-                  : "AXON CORE"}
-              </span>
+              {warranty}
             </div>
+          </div>
+
+          {/* نوار پایین کارت: وضعیت موجودی و قیمت */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              background: "#0f172a",
+              border: "2px solid #1e293b",
+              borderRadius: "24px",
+              padding: "22px 32px",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 24,
+                fontWeight: 800,
+                color: isAvailable ? "#34d399" : "#fb7185",
+              }}
+            >
+              {isAvailable ? "موجود و آماده ارسال" : "ناموجود"}
+            </span>
+
+            <span
+              style={{
+                fontSize: 32,
+                fontWeight: 900,
+                color: "#38bdf8",
+              }}
+            >
+              {isAvailable
+                ? `${finalPrice.toLocaleString("en-US")} تومان`
+                : "مشاهده مشخصات در سایت"}
+            </span>
           </div>
         </div>
       ),

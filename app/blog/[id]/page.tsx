@@ -132,6 +132,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const canonicalUrl = `${baseUrl}/blog/${encodeURIComponent(
     post.slug || post.id
   )}`;
+  const dynamicOgUrl = `${canonicalUrl}/opengraph-image`;
 
   return {
     title: `${title} | مجله تخصصی ${siteName}`,
@@ -152,7 +153,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       type: "article",
       publishedTime: post.created_at,
       modifiedTime: post.updated_at || post.created_at,
-      images: [post.image_url || `${baseUrl}/placeholder.png`],
+      images: [
+        {
+          url: dynamicOgUrl,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description: desc,
+      images: [dynamicOgUrl],
     },
   };
 }
@@ -188,7 +202,6 @@ export default async function BlogPostPage({ params }: PageProps) {
   const postUrl = `${baseUrl}/blog/${encodeURIComponent(post.slug || post.id)}`;
   const readingMinutes = estimateReadingMinutes(post.content);
 
-  // تنظیمات قابل ویرایش تمام بخش‌های صفحه مقاله از پنل مدیریت
   const showBreadcrumb = blogCfg.showBreadcrumb !== false;
   const breadcrumbHomeLabel = String(
     blogCfg.breadcrumbHomeLabel || "خانه"

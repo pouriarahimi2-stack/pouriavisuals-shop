@@ -41,8 +41,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         p.meta_description ||
         p.description?.slice(0, 155) ||
         `خرید آنلاین ${p.title} با تضمین اصالت فیزیکی و ارسال سریع از ${siteName}.`;
-      const rawImg = p.image || "/placeholder.png";
-      const fullImg = rawImg.startsWith("http") ? rawImg : baseUrl + rawImg;
+      const productUrl = `${baseUrl}/products/${p.id}`;
+      const dynamicOgUrl = `${productUrl}/opengraph-image`;
 
       const isAvailable = p.is_available !== false && Number(p.stock ?? 0) > 0;
       const basePrice = Number(p.price || 0);
@@ -63,15 +63,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           googleBot: { index: allowIndex, follow: allowIndex },
         },
         alternates: {
-          canonical: baseUrl + "/products/" + p.id,
+          canonical: productUrl,
         },
         openGraph: {
           title,
           description: desc,
-          url: baseUrl + "/products/" + p.id,
+          url: productUrl,
           siteName,
-          images: [fullImg],
+          images: [
+            {
+              url: dynamicOgUrl,
+              width: 1200,
+              height: 630,
+              alt: title,
+            },
+          ],
           type: "website",
+        },
+        twitter: {
+          card: "summary_large_image",
+          title,
+          description: desc,
+          images: [dynamicOgUrl],
         },
         other: {
           product_id: String(p.id),

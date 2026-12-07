@@ -113,7 +113,7 @@ export default async function ProductOpenGraphImage({
 
     const imgBuffer = await fetchImageBuffer(rawImg);
 
-    return new ImageResponse(
+    const imgRes = new ImageResponse(
       (
         <div
           style={{
@@ -123,8 +123,7 @@ export default async function ProductOpenGraphImage({
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            background:
-              "linear-gradient(135deg, #060b19 0%, #0f172a 55%, #082f49 100%)",
+            background: "#090d16",
             color: "#ffffff",
             padding: "56px 64px",
             fontFamily: fontData ? "Vazirmatn" : "sans-serif",
@@ -132,14 +131,14 @@ export default async function ProductOpenGraphImage({
         >
           <div
             style={{
-              width: "400px",
-              height: "460px",
+              width: "360px",
+              height: "420px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "rgba(255,255,255,0.06)",
-              borderRadius: "36px",
-              border: "2px solid rgba(56,189,248,0.35)",
+              background: "#111827",
+              borderRadius: "32px",
+              border: "2px solid #0284c7",
               padding: "24px",
             }}
           >
@@ -147,11 +146,11 @@ export default async function ProductOpenGraphImage({
               <img
                 src={imgBuffer as any}
                 alt={title}
-                width={340}
-                height={340}
+                width={260}
+                height={260}
                 style={{
                   objectFit: "contain",
-                  borderRadius: "24px",
+                  borderRadius: "20px",
                 }}
               />
             ) : (
@@ -164,7 +163,7 @@ export default async function ProductOpenGraphImage({
                   color: "#38bdf8",
                 }}
               >
-                <span style={{ fontSize: 38, fontWeight: 900 }}>AXON CORE</span>
+                <span style={{ fontSize: 36, fontWeight: 900 }}>AXON CORE</span>
                 <span style={{ fontSize: 18, color: "#94a3b8" }}>
                   TECH & GADGETS
                 </span>
@@ -174,8 +173,8 @@ export default async function ProductOpenGraphImage({
 
           <div
             style={{
-              width: "620px",
-              height: "460px",
+              width: "660px",
+              height: "420px",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -192,9 +191,9 @@ export default async function ProductOpenGraphImage({
             >
               <span
                 style={{
-                  background: "rgba(14,165,233,0.2)",
+                  background: "#0c4a6e",
                   color: "#38bdf8",
-                  border: "1px solid rgba(56,189,248,0.4)",
+                  border: "1px solid #0284c7",
                   padding: "8px 20px",
                   borderRadius: "999px",
                   fontSize: 20,
@@ -205,7 +204,7 @@ export default async function ProductOpenGraphImage({
               </span>
               <span
                 style={{
-                  background: "rgba(255,255,255,0.1)",
+                  background: "#1e293b",
                   color: "#e2e8f0",
                   padding: "8px 20px",
                   borderRadius: "999px",
@@ -235,8 +234,8 @@ export default async function ProductOpenGraphImage({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                background: "rgba(15,23,42,0.85)",
-                border: "1px solid rgba(148,163,184,0.25)",
+                background: "#111827",
+                border: "1px solid #334155",
                 borderRadius: "24px",
                 padding: "20px 28px",
               }}
@@ -269,14 +268,21 @@ export default async function ProductOpenGraphImage({
       {
         ...size,
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
-        headers: {
-          "Cache-Control":
-            "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-        },
       }
     );
+
+    const pngBuffer = await imgRes.arrayBuffer();
+    return new Response(pngBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(pngBuffer.byteLength),
+        "Cache-Control":
+          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      },
+    });
   } catch {
-    return new ImageResponse(
+    const fallbackRes = new ImageResponse(
       (
         <div
           style={{
@@ -296,5 +302,13 @@ export default async function ProductOpenGraphImage({
       ),
       { ...size }
     );
+    const fallbackBuf = await fallbackRes.arrayBuffer();
+    return new Response(fallbackBuf, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(fallbackBuf.byteLength),
+      },
+    });
   }
 }

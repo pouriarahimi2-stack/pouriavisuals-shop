@@ -94,7 +94,7 @@ export default async function BlogOpenGraphImage({
         : "";
     const coverBuffer = await fetchImageBuffer(rawCover);
 
-    return new ImageResponse(
+    const imgRes = new ImageResponse(
       (
         <div
           style={{
@@ -104,8 +104,7 @@ export default async function BlogOpenGraphImage({
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            background:
-              "linear-gradient(135deg, #090d16 0%, #1e1b4b 55%, #0c4a6e 100%)",
+            background: "#090d16",
             color: "#ffffff",
             padding: "56px 64px",
             fontFamily: fontData ? "Vazirmatn" : "sans-serif",
@@ -113,14 +112,14 @@ export default async function BlogOpenGraphImage({
         >
           <div
             style={{
-              width: "420px",
-              height: "460px",
+              width: "360px",
+              height: "420px",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "rgba(255,255,255,0.06)",
-              borderRadius: "36px",
-              border: "2px solid rgba(129,140,248,0.4)",
+              background: "#111827",
+              borderRadius: "32px",
+              border: "2px solid #6366f1",
               overflow: "hidden",
             }}
           >
@@ -128,10 +127,11 @@ export default async function BlogOpenGraphImage({
               <img
                 src={coverBuffer as any}
                 alt={title}
-                width={420}
-                height={460}
+                width={320}
+                height={360}
                 style={{
                   objectFit: "cover",
+                  borderRadius: "20px",
                 }}
               />
             ) : (
@@ -156,8 +156,8 @@ export default async function BlogOpenGraphImage({
 
           <div
             style={{
-              width: "600px",
-              height: "460px",
+              width: "660px",
+              height: "420px",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -168,9 +168,9 @@ export default async function BlogOpenGraphImage({
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
               <span
                 style={{
-                  background: "rgba(99,102,241,0.25)",
+                  background: "#1e1b4b",
                   color: "#a5b4fc",
-                  border: "1px solid rgba(129,140,248,0.4)",
+                  border: "1px solid #6366f1",
                   padding: "8px 20px",
                   borderRadius: "999px",
                   fontSize: 20,
@@ -199,7 +199,7 @@ export default async function BlogOpenGraphImage({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                borderTop: "1px solid rgba(148,163,184,0.25)",
+                borderTop: "1px solid #334155",
                 paddingTop: "20px",
                 fontSize: 22,
                 fontWeight: 800,
@@ -215,14 +215,21 @@ export default async function BlogOpenGraphImage({
       {
         ...size,
         ...(fontOptions.length > 0 ? { fonts: fontOptions } : {}),
-        headers: {
-          "Cache-Control":
-            "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-        },
       }
     );
+
+    const pngBuffer = await imgRes.arrayBuffer();
+    return new Response(pngBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(pngBuffer.byteLength),
+        "Cache-Control":
+          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      },
+    });
   } catch {
-    return new ImageResponse(
+    const fallbackRes = new ImageResponse(
       (
         <div
           style={{
@@ -242,5 +249,13 @@ export default async function BlogOpenGraphImage({
       ),
       { ...size }
     );
+    const fallbackBuf = await fallbackRes.arrayBuffer();
+    return new Response(fallbackBuf, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(fallbackBuf.byteLength),
+      },
+    });
   }
 }

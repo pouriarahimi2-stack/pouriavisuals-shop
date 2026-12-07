@@ -9,40 +9,33 @@ export const contentType = "image/png";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-let cachedBlogFont: ArrayBuffer | null = null;
+const bundledBlogFontPromise = fetch(
+  new URL("../../../public/fonts/Vazirmatn-Bold.ttf", import.meta.url)
+)
+  .then((res) => (res.ok ? res.arrayBuffer() : null))
+  .catch(() => null);
 
-async function getPersianFont(baseUrl: string): Promise<ArrayBuffer | null> {
-  if (cachedBlogFont) return cachedBlogFont;
-  try {
-    const res = await fetch(`${baseUrl}/fonts/Vazirmatn-Bold.ttf`, {
-      signal: AbortSignal.timeout(2500),
-    });
-    if (res.ok) {
-      cachedBlogFont = await res.arrayBuffer();
-      return cachedBlogFont;
-    }
-  } catch {}
-  return null;
-}
-
-async function resolveSupportedImageUrl(rawUrl: string): Promise<string> {
-  if (!rawUrl || !rawUrl.startsWith("http")) return "";
+async function fetchImageBuffer(rawUrl: string): Promise<ArrayBuffer | null> {
+  if (!rawUrl || !rawUrl.startsWith("http")) return null;
   try {
     const res = await fetch(rawUrl, {
-      method: "HEAD",
       signal: AbortSignal.timeout(2000),
     });
-    if (!res.ok) return "";
+    if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
-      ct.includes("image/png") ||
-      ct.includes("image/jpeg") ||
-      ct.includes("image/jpg")
+      !ct.includes("image/png") &&
+      !ct.includes("image/jpeg") &&
+      !ct.includes("image/jpg")
     ) {
-      return rawUrl;
+      return null;
     }
-  } catch {}
-  return "";
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
+    return buf;
+  } catch {
+    return null;
+  }
 }
 
 export default async function BlogOpenGraphImage({
@@ -50,11 +43,7 @@ export default async function BlogOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const baseUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL || "https://axoncore.ir"
-  ).replace(/\/+$/, "");
-
-  const fontData = await getPersianFont(baseUrl);
+  const fontData = await bundledBlogFontPromise;
   const fontOptions = fontData
     ? [
         {
@@ -84,7 +73,7 @@ export default async function BlogOpenGraphImage({
             Authorization: `Bearer ${serviceKey}`,
           },
           cache: "no-store",
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(2500),
         }
       );
       if (dbRes.ok) {
@@ -103,7 +92,7 @@ export default async function BlogOpenGraphImage({
       typeof post?.image_url === "string" && post.image_url.startsWith("http")
         ? post.image_url
         : "";
-    const safeCoverUrl = await resolveSupportedImageUrl(rawCover);
+    const coverBuffer = await fetchImageBuffer(rawCover);
 
     return new ImageResponse(
       (
@@ -135,9 +124,9 @@ export default async function BlogOpenGraphImage({
               overflow: "hidden",
             }}
           >
-            {safeCoverUrl ? (
+            {coverBuffer ? (
               <img
-                src={safeCoverUrl}
+                src={coverBuffer as any}
                 alt={title}
                 width={420}
                 height={460}

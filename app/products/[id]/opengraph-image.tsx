@@ -6,40 +6,33 @@ export const alt = "مشخصات و قیمت محصول در آکسون کور";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-let cachedFont: ArrayBuffer | null = null;
+const bundledFontPromise = fetch(
+  new URL("../../../public/fonts/Vazirmatn-Bold.ttf", import.meta.url)
+)
+  .then((res) => (res.ok ? res.arrayBuffer() : null))
+  .catch(() => null);
 
-async function getPersianFont(baseUrl: string): Promise<ArrayBuffer | null> {
-  if (cachedFont) return cachedFont;
-  try {
-    const res = await fetch(`${baseUrl}/fonts/Vazirmatn-Bold.ttf`, {
-      signal: AbortSignal.timeout(2500),
-    });
-    if (res.ok) {
-      cachedFont = await res.arrayBuffer();
-      return cachedFont;
-    }
-  } catch {}
-  return null;
-}
-
-async function resolveSupportedImageUrl(rawUrl: string): Promise<string> {
-  if (!rawUrl || !rawUrl.startsWith("http")) return "";
+async function fetchImageBuffer(rawUrl: string): Promise<ArrayBuffer | null> {
+  if (!rawUrl || !rawUrl.startsWith("http")) return null;
   try {
     const res = await fetch(rawUrl, {
-      method: "HEAD",
       signal: AbortSignal.timeout(2000),
     });
-    if (!res.ok) return "";
+    if (!res.ok) return null;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
     if (
-      ct.includes("image/png") ||
-      ct.includes("image/jpeg") ||
-      ct.includes("image/jpg")
+      !ct.includes("image/png") &&
+      !ct.includes("image/jpeg") &&
+      !ct.includes("image/jpg")
     ) {
-      return rawUrl;
+      return null;
     }
-  } catch {}
-  return "";
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength === 0 || buf.byteLength > 2 * 1024 * 1024) return null;
+    return buf;
+  } catch {
+    return null;
+  }
 }
 
 export default async function ProductOpenGraphImage({
@@ -47,11 +40,7 @@ export default async function ProductOpenGraphImage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const baseUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL || "https://axoncore.ir"
-  ).replace(/\/+$/, "");
-
-  const fontData = await getPersianFont(baseUrl);
+  const fontData = await bundledFontPromise;
   const fontOptions = fontData
     ? [
         {
@@ -79,7 +68,7 @@ export default async function ProductOpenGraphImage({
             Authorization: `Bearer ${serviceKey}`,
           },
           cache: "no-store",
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(2500),
         }
       );
       if (dbRes.ok) {
@@ -122,7 +111,7 @@ export default async function ProductOpenGraphImage({
       }
     }
 
-    const safeImgUrl = await resolveSupportedImageUrl(rawImg);
+    const imgBuffer = await fetchImageBuffer(rawImg);
 
     return new ImageResponse(
       (
@@ -154,9 +143,9 @@ export default async function ProductOpenGraphImage({
               padding: "24px",
             }}
           >
-            {safeImgUrl ? (
+            {imgBuffer ? (
               <img
-                src={safeImgUrl}
+                src={imgBuffer as any}
                 alt={title}
                 width={340}
                 height={340}

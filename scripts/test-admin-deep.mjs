@@ -69,45 +69,10 @@ async function apiReq(endpoint, options = {}, retries = 3, timeoutMs = 45000) {
   throw new Error(lastErr?.message || "Network Error");
 }
 
-function fetchPngAsset(url) {
-  if (process.platform === "win32") {
-    const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const hdrPath = path.join(os.tmpdir(), `axon-deep-hdr-${stamp}.txt`);
-    const bodyPath = path.join(os.tmpdir(), `axon-deep-bin-${stamp}.tmp`);
-    const startedAt = Date.now();
-    try {
-      execFileSync("curl.exe", [
-        "-sS",
-        "--http1.1","--no-keepalive","-H","Connection: close",
-        "--retry",
-        "2",
-        "--retry-delay",
-        "1",
-        "--connect-timeout",
-        "8",
-        "-m", "35",
-        "-D",
-        hdrPath,
-        "-o",
-        bodyPath,
-        url,
-      ]);
-      const hdr = fs.existsSync(hdrPath) ? fs.readFileSync(hdrPath, "utf8") : "";
-      const statusMatch = hdr.match(/HTTP\/\S+\s+(\d{3})/g);
-      const lastStatusLine = statusMatch ? statusMatch[statusMatch.length - 1] : "";
-      const status = Number((lastStatusLine.match(/(\d{3})/) || [])[1] || 0);
-      const buffer = fs.existsSync(bodyPath) ? fs.readFileSync(bodyPath) : Buffer.alloc(0);
-      return { status, buffer, elapsedMs: Date.now() - startedAt };
-    } finally {
-      if (fs.existsSync(hdrPath)) fs.unlinkSync(hdrPath);
-      if (fs.existsSync(bodyPath)) fs.unlinkSync(bodyPath);
-    }
-  }
-  throw new Error("Unsupported OS for curl.exe helper");
-}
+async function fetchPngAsset(url) { const startedAt = Date.now(); const res = await fetch(url, { headers: { Connection: 'close' }, signal: AbortSignal.timeout(25000) }); const buffer = Buffer.from(await res.arrayBuffer()); return { status: res.status, buffer, elapsedMs: Date.now() - startedAt }; }
 
-function verifyPng1200x630(label, url) {
-  const asset = fetchPngAsset(url);
+async function verifyPng1200x630(label, url) {
+  const asset = await fetchPngAsset(url);
   if (asset.status !== 200) {
     throw new Error(`${label}: HTTP ${asset.status}`);
   }
@@ -320,7 +285,7 @@ const suites = [
         run: async () => {
           if (!state.testProductId) throw new Error("نیازمند ساخت کالا در مرحله ۳");
 
-          const ogMetric = verifyPng1200x630(
+          const ogMetric = await verifyPng1200x630(
             "ProductOG",
             `${BASE_URL}/products/${encodeURIComponent(state.testProductId)}/opengraph-image?t=${Date.now()}`
           );
@@ -431,7 +396,7 @@ const suites = [
           state.testBlogId = String(postObj.id || "");
           state.testBlogSlug = String(postObj.slug || slug);
 
-          const blogOgMetric = verifyPng1200x630(
+          const blogOgMetric = await verifyPng1200x630(
             "BlogOG",
             `${BASE_URL}/blog/${encodeURIComponent(state.testBlogSlug)}/opengraph-image?t=${Date.now()}`
           );

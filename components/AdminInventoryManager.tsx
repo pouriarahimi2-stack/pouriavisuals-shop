@@ -57,6 +57,18 @@ export function AdminInventoryManager({
   >(null);
   const [releasingExpired, setReleasingExpired] = useState(false);
 
+  // فیلترها و مدیریت حذف گزارش‌های گردش حساب و انبار
+  const [logSearch, setLogSearch] = useState("");
+  const [logTypeFilter, setLogTypeFilter] = useState<
+    "all" | "sale" | "restock" | "adjustment" | "edit_product"
+  >("all");
+  const [logDateFilter, setLogDateFilter] = useState<
+    "all" | "today" | "7d" | "30d"
+  >("all");
+  const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
+  const [clearingLogs, setClearingLogs] = useState(false);
+  const [confirmClearLogsModal, setConfirmClearLogsModal] = useState(false);
+
   const [summary, setSummary] = useState({
     totalInventoryAssets: 0,
     totalMonthlySalesGross: 0,
@@ -334,6 +346,57 @@ export function AdminInventoryManager({
     }
   };
 
+  const handleDeleteSingleLog = async (logId: string) => {
+    if (!logId) return;
+    soundEngine.playClick();
+    setDeletingLogId(logId);
+    try {
+      const res = await fetch(
+        "/api/accounting?id=" + encodeURIComponent(logId),
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (res.ok && json.success) {
+        soundEngine.playSuccess();
+        setLogs((prev) => prev.filter((item) => String(item.id) !== String(logId)));
+        notify(json.message || "✓ ردیف گزارش با موفقیت حذف شد.");
+      } else {
+        notify(json.message || "خطا در حذف ردیف گزارش.", "error");
+      }
+    } catch {
+      notify("خطا در ارتباط با سرور.", "error");
+    } finally {
+      setDeletingLogId(null);
+    }
+  };
+
+  const handleClearAllLogs = async () => {
+    soundEngine.playClick();
+    setClearingLogs(true);
+    try {
+      const params = new URLSearchParams({ all: "1" });
+      if (logTypeFilter !== "all") {
+        params.set("type", logTypeFilter);
+      }
+      const res = await fetch(`/api/accounting?${params.toString()}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        soundEngine.playSuccess();
+        setConfirmClearLogsModal(false);
+        await fetchAccountingData();
+        notify(json.message || "✓ تاریخچه گزارش‌ها با موفقیت پاکسازی شد.");
+      } else {
+        notify(json.message || "خطا در پاکسازی گزارش‌ها.", "error");
+      }
+    } catch {
+      notify("خطا در ارتباط با سرور.", "error");
+    } finally {
+      setClearingLogs(false);
+    }
+  };
+
   const handleTriggerAlertSmsNow = async (
     productId: string,
     productTitle: string
@@ -422,6 +485,78 @@ export function AdminInventoryManager({
     const a = document.createElement("a");
     a.href = url;
     a.download = "axon_monthly_financial_statement.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.toLowerCase().trim();
+    const now = Date.now();
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    return logs.filter((log: any) => {
+      if (logTypeFilter !== "all" && String(log.change_type) !== logTypeFilter) {
+        return false;
+      }
+
+      if (logDateFilter !== "all" && log.created_at) {
+        const ts = new Date(log.created_at).getTime();
+        if (logDateFilter === "today" && ts < todayStart.getTime()) return false;
+        if (logDateFilter === "7d" && ts < now - 7 * 24 * 60 * 60 * 1000) return false;
+        if (logDateFilter === "30d" && ts < now - 30 * 24 * 60 * 60 * 1000) return false;
+      }
+
+      if (!q) return true;
+      return (
+        String(log.product_title || "").toLowerCase().includes(q) ||
+        String(log.reference_note || "").toLowerCase().includes(q) ||
+        String(log.supplier || "").toLowerCase().includes(q)
+      );
+    });
+  }, [logs, logSearch, logTypeFilter, logDateFilter]);
+
+  const logStats = useMemo(() => {
+    let incomingUnits = 0;
+    let outgoingUnits = 0;
+    filteredLogs.forEach((l: any) => {
+      const qty = Math.max(0, Number(l.quantity || 0));
+      if (l.change_type === "restock") incomingUnits += qty;
+      if (l.change_type === "sale") outgoingUnits += qty;
+    });
+    return { incomingUnits, outgoingUnits, count: filteredLogs.length };
+  }, [filteredLogs]);
+
+  const handleExportLogsCsv = () => {
+    soundEngine.playSuccess();
+    let csv = "\uFEFFشناسه سند,نوع تراکنش,عنوان کالا,تعداد,توضیحات و فاکتور,تأمین‌کننده/مرجع,تاریخ و ساعت\n";
+    filteredLogs.forEach((log: any) => {
+      const typeLabel =
+        log.change_type === "sale"
+          ? "کسر خودکار فروش"
+          : log.change_type === "restock"
+          ? "ورود کالا به انبار"
+          : log.change_type === "edit_product"
+          ? "ویرایش مستقیم کالا"
+          : "اصلاح موجودی";
+      const dateStr = log.created_at
+        ? new Date(log.created_at).toLocaleString("fa-IR")
+        : "";
+      csv += `"${log.id}","${typeLabel}","${String(log.product_title || "").replace(
+        /"/g,
+        '""'
+      )}",${Number(log.quantity || 0)},"${String(log.reference_note || "").replace(
+        /"/g,
+        '""'
+      )}","${String(log.supplier || "").replace(/"/g, '""')}","${dateStr}"\n`;
+    });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "axon_inventory_ledger.csv";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -657,15 +792,19 @@ export function AdminInventoryManager({
                   }}
                   className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none cursor-pointer"
                 >
-                  {items.map((p) => {
-                    const wCount = alertsCountByProduct.get(String(p.id)) || 0;
-                    return (
-                      <option key={p.id} value={p.id}>
-                        📦 {p.title} (موجودی: {p.stock} عدد
-                        {wCount > 0 ? ` • 🔔 ${wCount} منتظر پیامک` : ""})
-                      </option>
-                    );
-                  })}
+                  {items.length === 0 ? (
+                    <option value="">هنوز کالایی در فروشگاه ثبت نشده است</option>
+                  ) : (
+                    items.map((p) => {
+                      const wCount = alertsCountByProduct.get(String(p.id)) || 0;
+                      return (
+                        <option key={p.id} value={p.id}>
+                          📦 {p.title} (موجودی: {p.stock} عدد
+                          {wCount > 0 ? ` • 🔔 ${wCount} منتظر پیامک` : ""})
+                        </option>
+                      );
+                    })
+                  )}
                 </select>
               </div>
 
@@ -702,7 +841,7 @@ export function AdminInventoryManager({
               <div className="flex items-end col-span-2 lg:col-span-1">
                 <button
                   type="submit"
-                  disabled={submittingStock}
+                  disabled={submittingStock || items.length === 0}
                   className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-lg cursor-pointer transition disabled:opacity-50"
                 >
                   {submittingStock ? "در حال ثبت..." : "ثبت سند در انبار 💾"}
@@ -761,6 +900,10 @@ export function AdminInventoryManager({
             {loading ? (
               <div className="py-12 text-center text-slate-400 font-bold">
                 در حال محاسبه اسناد حسابداری...
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 font-bold">
+                هیچ کالایی در لیست یافت نشد. از بخش «کاتالوگ محصولات و قیمت‌ها» اولین محصول خود را اضافه کنید.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -893,38 +1036,140 @@ export function AdminInventoryManager({
 
       {activeSubTab === "reports" && (
         <div className="space-y-6 text-xs">
-          <div className="p-5 sm:p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--card-border)] pb-3">
+          <div className="p-5 sm:p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-5">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-[var(--card-border)] pb-4">
               <div>
                 <h3 className="font-black text-sm text-[var(--accent-blue)]">
                   📊 گزارش جامع گردش حساب آخر ماه و تاریخچه ورود و خروج کالا
                 </h3>
                 <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  ثبت خودکار تمامی کسری‌های فروش آنلاین و اسناد ورود کالا به انبار
+                  ثبت خودکار تمامی کسری‌های فروش آنلاین و اسناد ورود کالا به انبار همراه با امکان حذف، فیلتر و خروجی اکسل
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleExportMonthlyCsv}
-                className="px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer shadow-lg"
-              >
-                📥 دانلود ترازنامه کامل ماهانه (Excel / CSV)
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportLogsCsv}
+                  disabled={filteredLogs.length === 0}
+                  className="px-4 py-2.5 rounded-2xl bg-[var(--accent-blue)] hover:opacity-90 text-white font-black cursor-pointer shadow disabled:opacity-40"
+                >
+                  📥 خروجی CSV گردش انبار ({filteredLogs.length.toLocaleString("fa-IR")})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportMonthlyCsv}
+                  className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer shadow-lg"
+                >
+                  📥 ترازنامه کامل ماهانه (Excel / CSV)
+                </button>
+                {logs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setConfirmClearLogsModal(true);
+                    }}
+                    className="px-4 py-2.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500 hover:text-white font-black cursor-pointer transition"
+                  >
+                    🧹{" "}
+                    {logTypeFilter === "all"
+                      ? `پاکسازی کل تاریخچه (${logs.length.toLocaleString("fa-IR")})`
+                      : "حذف موارد فیلترشده"}
+                  </button>
+                )}
+              </div>
             </div>
 
-            {logs.length === 0 ? (
+            {/* نوار ابزار فیلتر، جستجو و آمار خلاصه گزارش */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center bg-[var(--input-bg)]/60 p-3.5 rounded-2xl border border-[var(--card-border)]">
+              <div className="lg:col-span-4">
+                <input
+                  type="text"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="🔍 جستجوی نام کالا، شماره فاکتور AXN یا مرجع..."
+                  className="w-full p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs font-bold outline-none focus:border-[var(--accent-blue)]"
+                />
+              </div>
+
+              <div className="lg:col-span-5 flex flex-wrap gap-1.5">
+                {[
+                  { id: "all", label: "همه سندها" },
+                  { id: "sale", label: "فروش آنلاین 🛒" },
+                  { id: "restock", label: "ورود به انبار ➕" },
+                  { id: "adjustment", label: "اصلاح موجودی" },
+                  { id: "edit_product", label: "ویرایش کالا" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLogTypeFilter(tab.id as any)}
+                    className={
+                      "px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer transition " +
+                      (logTypeFilter === tab.id
+                        ? "bg-[var(--accent-blue)] text-white shadow"
+                        : "bg-[var(--modal-bg)] border border-[var(--card-border)] text-[var(--text-secondary)] hover:border-[var(--accent-blue)]/50")
+                    }
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="lg:col-span-3 flex items-center justify-end gap-2">
+                <select
+                  value={logDateFilter}
+                  onChange={(e) => setLogDateFilter(e.target.value as any)}
+                  className="w-full sm:w-auto p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs font-bold outline-none cursor-pointer"
+                >
+                  <option value="all">📅 کل دوره زمانی</option>
+                  <option value="today">امروز</option>
+                  <option value="7d">۷ روز اخیر</option>
+                  <option value="30d">۳۰ روز اخیر</option>
+                </select>
+              </div>
+            </div>
+
+            {logs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-[var(--text-secondary)] px-1">
+                <span>
+                  تعداد سندهای نمایش‌داده‌شده:{" "}
+                  <strong className="font-mono text-[var(--text-primary)]">
+                    {logStats.count.toLocaleString("fa-IR")}
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  مجموع ورود به انبار:{" "}
+                  <strong className="font-mono text-emerald-400">
+                    +{logStats.incomingUnits.toLocaleString("fa-IR")} عدد
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  مجموع خروج (فروش):{" "}
+                  <strong className="font-mono text-indigo-400">
+                    -{logStats.outgoingUnits.toLocaleString("fa-IR")} عدد
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            {filteredLogs.length === 0 ? (
               <div className="py-12 text-center text-slate-400 font-bold">
-                هنوز سند ورود یا خروجی در دفتر کل انبار ثبت نشده است.
+                {logs.length === 0
+                  ? "هنوز سند ورود یا خروجی در دفتر کل انبار ثبت نشده است."
+                  : "هیچ گزارشی با فیلتر یا عبارت جستجوی فعلی مطابقت ندارد."}
               </div>
             ) : (
-              <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-                {logs.map((log: any) => (
+              <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+                {filteredLogs.map((log: any) => (
                   <div
                     key={log.id}
-                    className="p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                    className="p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:border-[var(--accent-blue)]/40 transition"
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={
                             "px-2.5 py-0.5 rounded-lg text-[10px] font-black " +
@@ -948,7 +1193,7 @@ export function AdminInventoryManager({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 md:gap-4 font-mono text-[11px] shrink-0">
+                    <div className="flex items-center gap-3 font-mono text-[11px] shrink-0 self-end sm:self-center">
                       <span className="font-black text-[var(--accent-blue)]">
                         تعداد: {log.quantity}
                       </span>
@@ -957,6 +1202,15 @@ export function AdminInventoryManager({
                           ? new Date(log.created_at).toLocaleString("fa-IR")
                           : ""}
                       </span>
+                      <button
+                        type="button"
+                        disabled={deletingLogId === String(log.id)}
+                        onClick={() => handleDeleteSingleLog(String(log.id))}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500 hover:text-white font-sans font-bold text-[11px] cursor-pointer transition disabled:opacity-50"
+                        title="حذف این ردیف از تاریخچه گزارش"
+                      >
+                        {deletingLogId === String(log.id) ? "⏳" : "🗑️ حذف"}
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1101,6 +1355,58 @@ export function AdminInventoryManager({
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {confirmClearLogsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn">
+          <div className="w-full max-w-md rounded-3xl bg-[var(--modal-bg)] border border-rose-500/40 p-6 space-y-5 shadow-2xl text-xs">
+            <div className="flex items-center gap-3 text-rose-400">
+              <span className="text-3xl">🧹</span>
+              <h3 className="text-sm font-black">
+                تاییدیه پاکسازی تاریخچه گزارش‌های گردش انبار
+              </h3>
+            </div>
+
+            <p className="text-[var(--text-secondary)] leading-relaxed">
+              {logTypeFilter === "all" ? (
+                <>
+                  آیا مطمئن هستید که می‌خواهید تمامی{" "}
+                  <strong className="font-mono text-rose-400">
+                    {logs.length.toLocaleString("fa-IR")} ردیف
+                  </strong>{" "}
+                  تاریخچه ورود و خروج کالا را به‌صورت دائمی حذف کنید؟
+                </>
+              ) : (
+                <>
+                  آیا مطمئن هستید که می‌خواهید تمام گزارش‌های مربوط به دسته‌ی{" "}
+                  <strong className="text-rose-400">«{logTypeFilter}»</strong>{" "}
+                  را به‌صورت دائمی حذف کنید؟
+                </>
+              )}
+              <br />
+              این عملیات قابل بازگشت نیست و موجودی فعلی کالاها در انبار تغییر نخواهد کرد.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--card-border)]">
+              <button
+                type="button"
+                disabled={clearingLogs}
+                onClick={() => setConfirmClearLogsModal(false)}
+                className="px-4 py-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={clearingLogs}
+                onClick={handleClearAllLogs}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black shadow-lg cursor-pointer disabled:opacity-50"
+              >
+                {clearingLogs ? "در حال پاکسازی..." : "🗑️ بله، پاکسازی شود"}
+              </button>
+            </div>
           </div>
         </div>
       )}

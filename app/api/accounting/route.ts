@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
         .from("inventory_logs")
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(100),
+        .limit(500),
     ]);
 
     const products = (prodsRes.data || []).map(unpackProductRow);
@@ -446,6 +446,57 @@ export async function PUT(req: NextRequest) {
       product: unpackProductRow(updated),
       message: "✓ تمامی مشخصات، قیمت‌ها و موجودی کالا با موفقیت در دیتابیس ویرایش شد.",
     });
+  } catch (err: any) {
+    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const session = await verifyAdminSession(req);
+    if (!session) {
+      return NextResponse.json({ success: false, message: "دسترسی غیرمجاز." }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const id = (searchParams.get("id") || "").trim();
+    const clearAll = searchParams.get("all") === "1";
+    const filterType = (searchParams.get("type") || "").trim();
+
+    if (id) {
+      const { error } = await supabaseAdmin
+        .from("inventory_logs")
+        .delete()
+        .eq("id", id);
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        message: "✓ ردیف گزارش گردش انبار با موفقیت حذف شد.",
+      });
+    }
+
+    if (clearAll) {
+      let query = supabaseAdmin.from("inventory_logs").delete().not("id", "is", null);
+      if (filterType && filterType !== "all") {
+        query = query.eq("change_type", filterType);
+      }
+      const { error } = await query;
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        message:
+          filterType && filterType !== "all"
+            ? "✓ تمامی گزارش‌های فیلترشده با موفقیت حذف شدند."
+            : "✓ کل تاریخچه گزارش‌های گردش حساب و انبار پاکسازی شد.",
+      });
+    }
+
+    return NextResponse.json(
+      { success: false, message: "شناسه گزارش یا دستور پاکسازی مشخص نشده است." },
+      { status: 400 }
+    );
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }

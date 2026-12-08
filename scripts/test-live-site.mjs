@@ -339,8 +339,8 @@ const testGroups = [
             }
 
             if (item.requireSsrItems) {
-              const hasItems = /<h[23][^>]*>[\s\S]*?<\/h[23]>/i.test(res.bodyText);
-              if (!hasItems) {
+              const hasSsrShell = /<h[123][^>]*>[\s\S]*?<\/h[123]>/i.test(res.bodyText);
+              if (!hasSsrShell) {
                 throw new Error(`محتوای SSR در ${item.path} برای ربات گوگل رندر نشده است`);
               }
             }

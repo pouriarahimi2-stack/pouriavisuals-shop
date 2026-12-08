@@ -1,5 +1,8 @@
 // File Path: scripts/test-live-site.mjs
 import fs from "fs";
+import os from "os";
+import path from "path";
+import { execFileSync } from "child_process";
 
 const BASE_URL = (process.argv[2] || "https://axoncore.ir").replace(/\/+$/, "");
 
@@ -66,8 +69,106 @@ async function fetchWithRetry(url, options = {}, retries = 4, timeoutMs = 45000)
   throw new Error(`${lastErr?.message || "fetch failed"} (${causeMsg})`);
 }
 
+async function fetchBinaryAsset(url, retries = 3, timeoutMs = 20000) {
+  if (process.platform === "win32") {
+    const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const hdrPath = path.join(os.tmpdir(), `axon-og-hdr-${stamp}.txt`);
+    const bodyPath = path.join(os.tmpdir(), `axon-og-bin-${stamp}.tmp`);
+    const startedAt = Date.now();
+    try {
+      execFileSync("curl.exe", [
+        "-sS",
+        "--http1.1",
+        "--retry",
+        String(Math.max(1, retries - 1)),
+        "--retry-delay",
+        "1",
+        "--connect-timeout",
+        "8",
+        "-m",
+        String(Math.ceil(timeoutMs / 1000)),
+        "-D",
+        hdrPath,
+        "-o",
+        bodyPath,
+        url,
+      ]);
+      const rawHeaders = fs.existsSync(hdrPath) ? fs.readFileSync(hdrPath, "utf8") : "";
+      const headerBlocks = rawHeaders.trim().split(/\r?\n\r?\n/);
+      const lastBlock = headerBlocks[headerBlocks.length - 1] || "";
+      const statusLine = lastBlock.split(/\r?\n/)[0] || "";
+      const statusMatch = statusLine.match(/HTTP\/\S+\s+(\d{3})/);
+      const status = statusMatch ? Number(statusMatch[1]) : 0;
+      const ctMatch = lastBlock.match(/content-type:\s*([^\r\n]+)/i);
+      const contentType = ctMatch ? ctMatch[1].trim().toLowerCase() : "";
+      const buffer = fs.existsSync(bodyPath) ? fs.readFileSync(bodyPath) : Buffer.alloc(0);
+      return {
+        status,
+        contentType,
+        buffer,
+        elapsedMs: Date.now() - startedAt,
+      };
+    } finally {
+      if (fs.existsSync(hdrPath)) fs.unlinkSync(hdrPath);
+      if (fs.existsSync(bodyPath)) fs.unlinkSync(bodyPath);
+    }
+  }
+
+  let lastErr;
+  for (let i = 1; i <= retries; i++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+    try {
+      const res = await fetch(url, {
+        headers: { Connection: "close" },
+        signal: controller.signal,
+      });
+      const buffer = Buffer.from(await res.arrayBuffer());
+      clearTimeout(timer);
+      return {
+        status: res.status,
+        contentType: (res.headers.get("content-type") || "").toLowerCase(),
+        buffer,
+        elapsedMs: Date.now() - startedAt,
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (i < retries) await new Promise((r) => setTimeout(r, 1000 * i));
+    }
+  }
+  throw lastErr || new Error("Binary fetch failed");
+}
+
+function assertValidPng1200x630(label, asset) {
+  if (asset.status !== 200) {
+    throw new Error(`${label}: وضعیت غیرمجاز HTTP ${asset.status}`);
+  }
+  if (!asset.contentType.includes("image/png")) {
+    throw new Error(`${label}: نوع محتوا image/png نیست (${asset.contentType || "empty"})`);
+  }
+  const b = asset.buffer;
+  const isPng =
+    b.length > 24 &&
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47;
+  if (!isPng) {
+    throw new Error(`${label}: فایل خروجی امضای معتبر PNG ندارد (${b.length} بایت)`);
+  }
+  const width = b.readUInt32BE(16);
+  const height = b.readUInt32BE(20);
+  if (width !== 1200 || height !== 630) {
+    throw new Error(`${label}: ابعاد تصویر ${width}x${height} است (استاندارد 1200x630 نیست)`);
+  }
+  return `${Math.round(b.length / 1024)}KB • ${asset.elapsedMs}ms`;
+}
+
 const sharedContext = {
   sampleProductId: null,
+  sampleBlogSlug: null,
   adminCookie: null,
   adminUsername: String(
     ENV.E2E_ADMIN_USER || ENV.ADMIN_USERNAME || "admin"
@@ -317,8 +418,9 @@ const testGroups = [
           const json = res.json();
           const posts = json.posts || json.data || [];
           if (posts.length > 0) {
-            const slug = encodeURIComponent(posts[0].slug || posts[0].id);
-            const pRes = await fetchWithRetry(`${BASE_URL}/blog/${slug}`);
+            const rawSlug = String(posts[0].slug || posts[0].id);
+            sharedContext.sampleBlogSlug = rawSlug;
+            const pRes = await fetchWithRetry(`${BASE_URL}/blog/${encodeURIComponent(rawSlug)}`);
             if (pRes.status !== 200) throw new Error(`صفحه مقاله باز نشد: HTTP ${pRes.status}`);
           }
           return `${posts.length} مقاله منتشرشده • رندر صفحه مقاله سالم`;
@@ -340,13 +442,64 @@ const testGroups = [
           return `${newsList.length} خبر فناوری • رندر صفحه خبر سالم`;
         },
       },
+      {
+        name: "۱۲. کارت‌های پیش‌نمایش پویای OpenGraph (PNG 1200x630 برای محصول و مقاله)",
+        run: async () => {
+          const report = [];
+
+          if (sharedContext.sampleProductId) {
+            const prodPageUrl = `${BASE_URL}/products/${encodeURIComponent(
+              sharedContext.sampleProductId
+            )}`;
+            const pageRes = await fetchWithRetry(prodPageUrl);
+            const ogMatch =
+              pageRes.bodyText.match(
+                /property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+              ) ||
+              pageRes.bodyText.match(
+                /content=["']([^"']+)["'][^>]+property=["']og:image["']/i
+              );
+            if (!ogMatch || !ogMatch[1].includes("/opengraph-image")) {
+              throw new Error("متاتگ og:image پویا در HTML صفحه محصول یافت نشد");
+            }
+            const ogAsset = await fetchBinaryAsset(ogMatch[1]);
+            const prodMetric = assertValidPng1200x630("ProductOG", ogAsset);
+            report.push(`ProductOG (${prodMetric})`);
+          }
+
+          if (sharedContext.sampleBlogSlug) {
+            const blogPageUrl = `${BASE_URL}/blog/${encodeURIComponent(
+              sharedContext.sampleBlogSlug
+            )}`;
+            const blogPageRes = await fetchWithRetry(blogPageUrl);
+            const blogOgMatch =
+              blogPageRes.bodyText.match(
+                /property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+              ) ||
+              blogPageRes.bodyText.match(
+                /content=["']([^"']+)["'][^>]+property=["']og:image["']/i
+              );
+            if (!blogOgMatch || !blogOgMatch[1].includes("/opengraph-image")) {
+              throw new Error("متاتگ og:image پویا در HTML صفحه مقاله یافت نشد");
+            }
+            const blogAsset = await fetchBinaryAsset(blogOgMatch[1]);
+            const blogMetric = assertValidPng1200x630("BlogOG", blogAsset);
+            report.push(`BlogOG (${blogMetric})`);
+          }
+
+          if (report.length === 0) {
+            return "محصول یا مقاله‌ای برای بررسی تصویر یافت نشد (رد شد)";
+          }
+          return `VALID PNG 1200x630 • ${report.join(" | ")}`;
+        },
+      },
     ],
   },
   {
     group: "لایه ۳: موتور ترب (Torob) و هوش مصنوعی",
     tests: [
       {
-        name: "۱۲. فید رسمی ترب (لیست محصولات + استعلام تکی page_uniques)",
+        name: "۱۳. فید رسمی ترب (لیست محصولات + استعلام تکی page_uniques)",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/torob`);
           const json = res.json();
@@ -368,7 +521,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۳. چت دستیار هوشمند عمومی و مسدودسازی ذخیره کلید بدون لاگین",
+        name: "۱۴. چت دستیار هوشمند عمومی و مسدودسازی ذخیره کلید بدون لاگین",
         run: async () => {
           const [chatRes, hackKeyRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/ai-assistant`, {
@@ -397,7 +550,7 @@ const testGroups = [
     group: "لایه ۴: دیوار آتش امنیتی، کنترل دسترسی و ضدنفوذ",
     tests: [
       {
-        name: "۱۴. سد ضدنفوذ SSRF در پروکسی رسانه (/api/media-proxy)",
+        name: "۱۵. سد ضدنفوذ SSRF در پروکسی رسانه (/api/media-proxy)",
         run: async () => {
           const blockedTargets = [
             "http://127.0.0.1:8080/secret",
@@ -417,7 +570,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۵. محافظت Middleware از تمام مسیرهای پنل مدیریت بدون ورود",
+        name: "۱۶. محافظت Middleware از تمام مسیرهای پنل مدیریت بدون ورود",
         run: async () => {
           const adminRoutes = [
             "/admin",
@@ -437,7 +590,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۶. قفل دسترسی غیرمجاز روی ۱۰ API حساس مدیریت و حسابداری",
+        name: "۱۷. قفل دسترسی غیرمجاز روی ۱۰ API حساس مدیریت و حسابداری",
         run: async () => {
           const protectedGetApis = [
             "/api/admin/orders",
@@ -460,7 +613,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۷. مسدودسازی تغییر تنظیمات، رمز مدیر و کرون‌جاب‌ها بدون مجوز",
+        name: "۱۸. مسدودسازی تغییر تنظیمات، رمز مدیر و کرون‌جاب‌ها بدون مجوز",
         run: async () => {
           const [setRes, pinRes, cronRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/admin/settings`, {
@@ -493,7 +646,7 @@ const testGroups = [
     group: "لایه ۵: جریان خرید، درگاه پرداخت، احراز هویت و پشتیبانی",
     tests: [
       {
-        name: "۱۸. سد امنیتی ثبت سفارش بدون تایید پیامکی (/api/checkout)",
+        name: "۱۹. سد امنیتی ثبت سفارش بدون تایید پیامکی (/api/checkout)",
         run: async () => {
           const res = await fetchWithRetry(`${BASE_URL}/api/checkout`, {
             method: "POST",
@@ -508,7 +661,7 @@ const testGroups = [
         },
       },
       {
-        name: "۱۹. اعتبارسنجی درگاه زرین‌پال، کوپن، رهگیری سفارش و کیف پول",
+        name: "۲۰. اعتبارسنجی درگاه زرین‌پال، کوپن، رهگیری سفارش و کیف پول",
         run: async () => {
           const [reqRes, verRes, cpnRes, trkRes, walRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/payment/request`, {
@@ -548,7 +701,7 @@ const testGroups = [
         },
       },
       {
-        name: "۲۰. امنیت ورود کاربران، OTP، بازیابی رمز، چت زنده و فرم تماس",
+        name: "۲۱. امنیت ورود کاربران، OTP، بازیابی رمز، چت زنده و فرم تماس",
         run: async () => {
           const [otpRes, authRes, capRes, contactRes] = await Promise.all([
             fetchWithRetry(`${BASE_URL}/api/send-otp`, {
@@ -592,7 +745,7 @@ const testGroups = [
     group: "لایه ۶: تست جامع داخلی پنل مدیریت (۲۳ صفحه + ۱۲ API مدیریتی)",
     tests: [
       {
-        name: "۲۱. ورود واقعی به پنل مدیریت از طریق /api/admin/login",
+        name: "۲۲. ورود واقعی به پنل مدیریت از طریق /api/admin/login",
         run: async () => {
           if (!sharedContext.adminPassword) {
             throw new Error(
@@ -616,10 +769,10 @@ const testGroups = [
         },
       },
       {
-        name: "۲۲. باز شدن تمام ۲۳ صفحه داخلی پنل مدیریت بدون خطای سرور",
+        name: "۲۳. باز شدن تمام ۲۳ صفحه داخلی پنل مدیریت بدون خطای سرور",
         run: async () => {
           if (!sharedContext.adminCookie) {
-            throw new Error("نیازمند ورود موفق در مرحله ۲۱ است");
+            throw new Error("نیازمند ورود موفق در مرحله ۲۲ است");
           }
           const adminPages = [
             "/admin/dashboard",
@@ -668,10 +821,10 @@ const testGroups = [
         },
       },
       {
-        name: "۲۳. سلامت تمام ۱۲ API داخلی داشبورد، حسابداری، CRM، سئو، GTM/GA4 و بکاپ",
+        name: "۲۴. سلامت تمام ۱۲ API داخلی داشبورد، حسابداری، CRM، سئو، GTM/GA4 و بکاپ",
         run: async () => {
           if (!sharedContext.adminCookie) {
-            throw new Error("نیازمند ورود موفق در مرحله ۲۱ است");
+            throw new Error("نیازمند ورود موفق در مرحله ۲۲ است");
           }
           const adminApis = [
             "/api/admin/dashboard-stats",

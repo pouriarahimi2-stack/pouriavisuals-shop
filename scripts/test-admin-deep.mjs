@@ -78,7 +78,7 @@ function fetchPngAsset(url) {
     try {
       execFileSync("curl.exe", [
         "-sS",
-        "--http1.1",
+        "--http1.1","--no-keepalive","-H","Connection: close",
         "--retry",
         "2",
         "--retry-delay",

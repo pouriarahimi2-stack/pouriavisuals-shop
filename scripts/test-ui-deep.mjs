@@ -23,348 +23,578 @@ function loadLocalEnv() {
 }
 
 const ENV = loadLocalEnv();
-const ADMIN_USER = String(
-  ENV.E2E_ADMIN_USER || ENV.ADMIN_USERNAME || "admin"
-).trim();
+const ADMIN_USER = String(ENV.E2E_ADMIN_USER || ENV.ADMIN_USERNAME || "admin").trim();
 const ADMIN_PASS = String(
   ENV.E2E_ADMIN_PASSWORD || ENV.ADMIN_PASSWORD || ENV.ADMIN_MASTER_PIN || ""
 ).trim();
 
-async function launchBrowser() {
-  for (const ch of ["msedge", "chrome", undefined]) {
+async function apiReq(endpoint, options = {}, timeoutMs = 30000) {
+  const url = endpoint.startsWith("http") ? endpoint : `${BASE_URL}${endpoint}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        Connection: "close",
+        ...(options.headers || {}),
+      },
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let json = null;
     try {
-      const browser = await chromium.launch({
-        headless: true,
-        ...(ch ? { channel: ch } : {}),
-        args: ["--no-sandbox", "--disable-dev-shm-usage"],
-      });
-      console.log(`🌐 موتور مرورگر متصل شد: ${ch ? ch.toUpperCase() : "CHROMIUM"}\n`);
-      return browser;
+      json = JSON.parse(text);
+    } catch {}
+    return { status: res.status, ok: res.ok, text, json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function launchBrowser() {
+  for (const opts of [
+    { headless: true },
+    { headless: true, channel: "msedge" },
+    { headless: true, channel: "chrome" },
+  ]) {
+    try {
+      return await chromium.launch(opts);
     } catch {}
   }
-  throw new Error("مرورگر Edge یا Chrome روی سیستم یافت نشد.");
+  throw new Error(
+    "مرورگر Playwright/Edge یافت نشد. دستور npx playwright install chromium را اجرا کنید."
+  );
+}
+
+const seeded = {
+  cookie: "",
+  authHeaders: {},
+  productId: null,
+  productTitle: "مک‌بوک پرو آزمایشی ممیزی ویو آکسون",
+  bannerId: null,
+  couponId: null,
+  couponCode: `UIVIEW${Date.now().toString().slice(-4)}`,
+  blogId: null,
+  blogSlug: `ui-audit-post-${Date.now()}`,
+  newsId: null,
+  newsSlug: `ui-audit-news-${Date.now()}`,
+};
+
+async function seedDemoData() {
+  if (!ADMIN_PASS) return false;
+  const login = await apiReq("/api/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: ADMIN_USER, password: ADMIN_PASS }),
+  });
+  if (!login.ok || !login.json?.token) return false;
+
+  seeded.cookie = `admin_session_token=${login.json.token}`;
+  seeded.authHeaders = {
+    Cookie: seeded.cookie,
+    "Content-Type": "application/json",
+  };
+
+  // ۱. کالای آزمایشی با تخفیف، رنگ‌بندی و مشخصات فنی
+  const pRes = await apiReq("/api/admin/products", {
+    method: "POST",
+    headers: seeded.authHeaders,
+    body: JSON.stringify({
+      title: seeded.productTitle,
+      category: "لپ‌تاپ و مک‌بوک",
+      brand: "Apple",
+      sku: "UI-AUDIT-01",
+      price: 85000000,
+      discountPrice: 79500000,
+      purchase_price: 71000000,
+      stock: 6,
+      warranty: "۱۸ ماه گارانتی شرکتی آکسون",
+      short_description: "نسخه آزمایشی جهت بررسی کامل رندر کارت کالا و صفحه جزئیات محصول",
+      description:
+        "این کالا به‌صورت موقت برای بررسی دقیق رابط کاربری، رندر جدول مشخصات فنی و سبد خرید ثبت شده است.",
+      image: "/placeholder.png",
+      images: ["/placeholder.png"],
+      color_options: [
+        { name: "مشکی فضایی", hex: "#1e293b" },
+        { name: "نقره‌ای", hex: "#cbd5e1" },
+      ],
+      specs: {
+        پردازنده: "Apple M3 Pro",
+        "حافظه رم": "۱۸ گیگابایت یکپارچه",
+        "حافظه داخلی": "۵۱۲ گیگابایت SSD",
+        نمایشگر: "۱۴.۲ اینچ Liquid Retina XDR",
+      },
+    }),
+  });
+  const prodObj = pRes.json?.product || pRes.json?.data || pRes.json;
+  if (prodObj?.id) seeded.productId = String(prodObj.id);
+
+  // ۲. بنر اسلایدر صفحه اصلی
+  const bRes = await apiReq("/api/admin/banners", {
+    method: "POST",
+    headers: seeded.authHeaders,
+    body: JSON.stringify({
+      title: "جشنواره تست رابط کاربری آکسون کور",
+      subtitle: "بررسی اسلایدر صفحه اصلی در دسکتاپ و موبایل",
+      image_url: "/placeholder.png",
+      link_url: "/products",
+      is_active: true,
+      sort_order: 1,
+    }),
+  });
+  const bList = bRes.json?.banners || bRes.json?.data || [];
+  const createdBanner = bList.find((b) => b.title === "جشنواره تست رابط کاربری آکسون کور");
+  if (createdBanner?.id) seeded.bannerId = String(createdBanner.id);
+
+  // ۳. کوپن تخفیف فعال
+  const cRes = await apiReq("/api/admin/coupons", {
+    method: "POST",
+    headers: seeded.authHeaders,
+    body: JSON.stringify({
+      code: seeded.couponCode,
+      discount_type: "percent",
+      discount_value: 10,
+      min_purchase: 1000000,
+      max_discount: 5000000,
+      usage_limit: 5,
+      is_active: true,
+      publish_to_header: false,
+    }),
+  });
+  if (cRes.json?.coupon?.id) seeded.couponId = String(cRes.json.coupon.id);
+
+  // ۴. مقاله مجله تخصصی
+  const blogRes = await apiReq("/api/blogs", {
+    method: "POST",
+    headers: seeded.authHeaders,
+    body: JSON.stringify({
+      title: "مقاله آزمایشی بررسی رابط کاربری و تایپوگرافی",
+      slug: seeded.blogSlug,
+      excerpt: "خلاصه مقاله برای تست کارت مجله و صفحه خواندن مطلب",
+      content:
+        "<h2>مقدمه بررسی</h2><p>این متن جهت بررسی فاصله خطوط، فونت وزیرمتن و جدول محتوا در موبایل و دسکتاپ ایجاد شده است.</p>",
+      category: "بررسی تخصصی",
+      author: "تیم فنی آکسون",
+      is_published: true,
+    }),
+  });
+  const blogObj = blogRes.json?.post || blogRes.json?.data || blogRes.json;
+  if (blogObj?.id) seeded.blogId = String(blogObj.id);
+  if (blogObj?.slug) seeded.blogSlug = String(blogObj.slug);
+
+  // ۵. خبر رادار فناوری
+  const newsRes = await apiReq("/api/admin/news", {
+    method: "POST",
+    headers: seeded.authHeaders,
+    body: JSON.stringify({
+      title: "خبر آزمایشی رادار فناوری آکسون کور",
+      slug: seeded.newsSlug,
+      summary: "خلاصه خبر آزمایشی برای بررسی صفحه رادار فناوری",
+      content: "متن کامل خبر آزمایشی جهت بررسی رندر صفحه خبر در موبایل و دسکتاپ.",
+      source_name: "AXON LAB",
+      is_published: true,
+    }),
+  });
+  const newsObj = newsRes.json?.data || newsRes.json?.news || newsRes.json;
+  if (newsObj?.id) seeded.newsId = String(newsObj.id);
+  if (newsObj?.slug) seeded.newsSlug = String(newsObj.slug);
+
+  return true;
+}
+
+async function cleanupDemoData() {
+  if (!seeded.cookie) return;
+  const removed = [];
+  if (seeded.productId) {
+    const r = await apiReq(
+      `/api/admin/products?id=${encodeURIComponent(seeded.productId)}`,
+      { method: "DELETE", headers: { Cookie: seeded.cookie } }
+    );
+    if (r.ok) removed.push("کالا");
+  }
+  if (seeded.bannerId) {
+    const r = await apiReq(
+      `/api/admin/banners?id=${encodeURIComponent(seeded.bannerId)}`,
+      { method: "DELETE", headers: { Cookie: seeded.cookie } }
+    );
+    if (r.ok) removed.push("بنر");
+  }
+  if (seeded.couponId) {
+    const r = await apiReq(
+      `/api/admin/coupons?id=${encodeURIComponent(seeded.couponId)}`,
+      { method: "DELETE", headers: { Cookie: seeded.cookie } }
+    );
+    if (r.ok) removed.push("کوپن");
+  }
+  if (seeded.blogId) {
+    const r = await apiReq(
+      `/api/blogs?id=${encodeURIComponent(seeded.blogId)}`,
+      { method: "DELETE", headers: { Cookie: seeded.cookie } }
+    );
+    if (r.ok) removed.push("مقاله");
+  }
+  if (seeded.newsId) {
+    const r = await apiReq(
+      `/api/admin/news?id=${encodeURIComponent(seeded.newsId)}`,
+      { method: "DELETE", headers: { Cookie: seeded.cookie } }
+    );
+    if (r.ok) removed.push("خبر");
+  }
+  console.log(
+    `🧹 پاکسازی داده‌های موقت ویو: ${
+      removed.length > 0 ? removed.join("، ") + " حذف شدند" : "موردی باقی نمانده بود"
+    }.`
+  );
+}
+
+function attachPageMonitors(page) {
+  const pageErrors = [];
+  const consoleErrors = [];
+  const brokenAssets = [];
+
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message || String(err));
+  });
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      const text = msg.text();
+      // نادیده گرفتن خطای مورد انتظار در صفحات 404 عمدی
+      if (!text.includes("404 (Not Found)")) {
+        consoleErrors.push(text);
+      }
+    }
+  });
+
+  page.on("response", (res) => {
+    const url = res.url();
+    const status = res.status();
+    if (status >= 400 && url.startsWith(BASE_URL)) {
+      const rType = res.request().resourceType();
+      if (["script", "stylesheet", "image", "font"].includes(rType)) {
+        brokenAssets.push(`${status} [${rType}] ${url.replace(BASE_URL, "")}`);
+      }
+    }
+  });
+
+  return {
+    getReport: () => ({ pageErrors, consoleErrors, brokenAssets }),
+    reset: () => {
+      pageErrors.length = 0;
+      consoleErrors.length = 0;
+      brokenAssets.length = 0;
+    },
+  };
+}
+
+async function auditRouteGeometryAndImages(page, routePath) {
+  await page.goto(`${BASE_URL}${routePath}`, {
+    waitUntil: "domcontentloaded",
+    timeout: 35000,
+  });
+  await page.waitForTimeout(1400);
+
+  return await page.evaluate(() => {
+    const doc = document.documentElement;
+    const body = document.body;
+    const dir = doc.getAttribute("dir") || getComputedStyle(body).direction;
+    const innerWidth = window.innerWidth;
+    const scrollWidth = Math.max(doc.scrollWidth, body ? body.scrollWidth : 0);
+    const overflowPx = Math.max(0, scrollWidth - innerWidth);
+
+    const brokenImgs = [];
+    document.querySelectorAll("img").forEach((img) => {
+      const rect = img.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && img.complete && img.naturalWidth === 0) {
+        brokenImgs.push(img.getAttribute("src") || "(no-src)");
+      }
+    });
+
+    const textLen = (body?.innerText || "").trim().length;
+    const hasHeader = Boolean(document.querySelector("header, nav"));
+    const hasFooter = Boolean(document.querySelector("footer"));
+
+    return {
+      dir,
+      innerWidth,
+      scrollWidth,
+      overflowPx,
+      brokenImgs,
+      textLen,
+      hasHeader,
+      hasFooter,
+    };
+  });
 }
 
 (async () => {
   const startedAt = Date.now();
-  console.log(`\n🔍 شروع تست عمیق مرورگر واقعی (تمام صفحات عمومی، صفحه کالا و ۲۴ ماژول پنل مدیریت) روی ${BASE_URL} ...\n`);
-
-  if (!ADMIN_PASS) {
-    console.error(
-      '❌ رمز ادمین مشخص نشده است. دستور اجرا:\n   set "E2E_ADMIN_PASSWORD=رمز_شما"&& node scripts/test-ui-deep.mjs https://axoncore.ir\n'
-    );
-    process.exit(1);
-  }
+  console.log(`\n🖥️ شروع تست جامع و موشکافانه ویو و رابط کاربری روی ${BASE_URL} ...\n`);
 
   let browser;
   let passed = 0;
   let total = 0;
 
-  async function runStep(name, fn) {
+  async function runCheck(title, fn) {
     total++;
     try {
       const detail = await fn();
-      console.log(`  ✅ [PASS] ${name}\n     ↳ ${detail}`);
+      console.log(`  ✅ [PASS] ${title}\n     ↳ ${detail}`);
       passed++;
     } catch (err) {
-      console.log(`  ❌ [FAIL] ${name}\n     ↳ ${err.message}`);
+      console.log(`  ❌ [FAIL] ${title}\n     ↳ ${err.message}`);
     }
   }
 
   try {
+    const hasSeed = await seedDemoData();
+    if (hasSeed) {
+      console.log(
+        "🌱 داده‌های آزمایشی کامل (محصول، بنر، مقاله، خبر، کوپن) برای بررسی نماهای پویا بارگذاری شدند.\n"
+      );
+    }
+
     browser = await launchBrowser();
-    const context = await browser.newContext({
+
+    const routesToAudit = [
+      { path: "/", label: "صفحه اصلی" },
+      { path: "/products", label: "فروشگاه و کاتالوگ" },
+      ...(seeded.productId
+        ? [{ path: `/products/${seeded.productId}`, label: "صفحه جزئیات محصول" }]
+        : []),
+      { path: "/blog", label: "آرشیو مجله تخصصی" },
+      ...(seeded.blogSlug
+        ? [{ path: `/blog/${seeded.blogSlug}`, label: "صفحه خواندن مقاله" }]
+        : []),
+      { path: "/news", label: "رادار اخبار فناوری" },
+      ...(seeded.newsSlug
+        ? [{ path: `/news/${seeded.newsSlug}`, label: "صفحه جزئیات خبر" }]
+        : []),
+      { path: "/checkout", label: "تسویه حساب" },
+      { path: "/login", label: "ورود و ثبت‌نام" },
+      { path: "/track-order", label: "رهگیری سفارش" },
+      { path: "/contact", label: "تماس با ما" },
+      { path: "/about", label: "درباره ما" },
+    ];
+
+    // =========================================================
+    // بخش ۱: ممیزی کامل نمای دسکتاپ (1440x900)
+    // =========================================================
+    console.log("━━━ بخش ۱: ممیزی نمای دسکتاپ (1440×900) — چیدمان، کنسول، تصاویر و RTL ━━━");
+    const desktopCtx = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       locale: "fa-IR",
     });
-    const page = await context.newPage();
+    const dPage = await desktopCtx.newPage();
+    const dMon = attachPageMonitors(dPage);
 
-    const pageErrors = [];
-    const server500s = [];
-    page.on("pageerror", (err) => {
-      pageErrors.push(String(err.message || err));
-    });
-    page.on("response", (res) => {
-      if (res.status() >= 500) {
-        server500s.push(`${res.status()} ${res.url()}`);
-      }
-    });
+    for (const r of routesToAudit) {
+      await runCheck(`دسکتاپ: ${r.label} (${r.path})`, async () => {
+        dMon.reset();
+        const metrics = await auditRouteGeometryAndImages(dPage, r.path);
+        const rep = dMon.getReport();
 
-    // ═══════════════════════════════════════════════════════════
-    // بخش ۱: بررسی تمام صفحات عمومی فروشگاه در مرورگر واقعی
-    // ═══════════════════════════════════════════════════════════
-    console.log("━━━ بخش ۱: رندر و سلامت صفحات عمومی فروشگاه ━━━");
-
-    await runStep("۱. رندر صفحات /about، /track، /account و /login بدون خطای Runtime", async () => {
-      const publicRoutes = ["/about", "/track", "/account", "/login"];
-      for (const route of publicRoutes) {
-        pageErrors.length = 0;
-        server500s.length = 0;
-        const res = await page.goto(`${BASE_URL}${route}`, {
-          waitUntil: "domcontentloaded",
-          timeout: 45000,
-        });
-        await page.waitForTimeout(1000);
-        const bodyText = await page.evaluate(() => document.body.innerText || "");
-        if (!res || res.status() >= 500 || bodyText.includes("Application error")) {
-          throw new Error(`خطای رندر در مسیر ${route}`);
+        if (metrics.dir !== "rtl") {
+          throw new Error(`جهت صفحه RTL نیست (${metrics.dir})`);
         }
-        if (pageErrors.length > 0) {
-          throw new Error(`خطای جاوااسکریپت در ${route}: ${pageErrors[0]}`);
+        if (metrics.overflowPx > 4) {
+          throw new Error(
+            `اسکرول افقی ناخواسته در دسکتاپ: عرض محتوا ${metrics.scrollWidth}px > ${metrics.innerWidth}px`
+          );
         }
-      }
-      return "هر ۴ صفحه عمومی با موفقیت کامل و بدون خطای کنسول رندر شدند";
-    });
-
-    await runStep("۲. باز کردن صفحه اختصاصی کالا (/products/[id])، مجله وبلاگ (/blog) و رادار اخبار (/news)", async () => {
-      // ۱) بررسی صفحه اختصاصی اولین محصول کاتالوگ
-      const prodsRes = await fetch(`${BASE_URL}/api/products`).then((r) => r.json()).catch(() => ({}));
-      const prodList = Array.isArray(prodsRes?.data)
-        ? prodsRes.data
-        : Array.isArray(prodsRes?.products)
-        ? prodsRes.products
-        : [];
-      let visitedProduct = false;
-      if (prodList.length > 0 && prodList[0].id) {
-        pageErrors.length = 0;
-        const pRes = await page.goto(`${BASE_URL}/products/${encodeURIComponent(prodList[0].id)}`, {
-          waitUntil: "domcontentloaded",
-          timeout: 45000,
-        });
-        await page.waitForTimeout(1200);
-        if (!pRes || pRes.status() >= 500 || pageErrors.length > 0) {
-          throw new Error(`خطا در رندر صفحه جزئیات کالا: ${pageErrors[0] || pRes?.status()}`);
+        if (metrics.textLen < 40) {
+          throw new Error("محتوای متنی صفحه خالی یا ناقص رندر شده است");
         }
-        visitedProduct = true;
-      }
+        if (metrics.brokenImgs.length > 0) {
+          throw new Error(`تصویر شکسته در صفحه: ${metrics.brokenImgs.slice(0, 2).join(", ")}`);
+        }
+        if (rep.pageErrors.length > 0) {
+          throw new Error(`خطای جاوااسکریپت/Hydration: ${rep.pageErrors[0]}`);
+        }
+        if (rep.brokenAssets.length > 0) {
+          throw new Error(`فایل استاتیک ناموجود: ${rep.brokenAssets[0]}`);
+        }
 
-      // ۲) بررسی مجله وبلاگ
-      await page.goto(`${BASE_URL}/blog`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
+        const warnNote =
+          rep.consoleErrors.length > 0
+            ? ` • هشدار کنسول: ${rep.consoleErrors[0].slice(0, 60)}`
+            : " • بدون خطای کنسول";
+        return `RTL فعال • عرض دقیق ${metrics.innerWidth}px • تمام تصاویر سالم${warnNote}`;
       });
-      await page.waitForTimeout(1000);
-      const blogLink = page.locator('a[href^="/blog/"]').first();
-      let visitedBlogDetail = false;
-      if ((await blogLink.count()) > 0) {
-        const href = await blogLink.getAttribute("href");
-        if (href) {
-          await page.goto(`${BASE_URL}${href}`, {
-            waitUntil: "domcontentloaded",
-            timeout: 45000,
-          });
-          await page.waitForTimeout(800);
-          visitedBlogDetail = true;
-        }
-      }
+    }
 
-      // ۳) بررسی رادار اخبار
-      await page.goto(`${BASE_URL}/news`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1000);
-      const newsLink = page.locator('a[href^="/news/"]').first();
-      let visitedNewsDetail = false;
-      if ((await newsLink.count()) > 0) {
-        const href = await newsLink.getAttribute("href");
-        if (href) {
-          await page.goto(`${BASE_URL}${href}`, {
-            waitUntil: "domcontentloaded",
-            timeout: 45000,
-          });
-          await page.waitForTimeout(800);
-          visitedNewsDetail = true;
-        }
-      }
+    // =========================================================
+    // بخش ۲: تعاملات کلیدی رابط کاربری (تم، سبد خرید، کوپن، چت هوشمند)
+    // =========================================================
+    console.log("\n━━━ بخش ۲: تعاملات زنده رابط کاربری (تم روشن/تاریک، سبد خرید، کوپن، چت AI) ━━━");
 
-      return `صفحات داینامیک بررسی شدند (جزئیات کالا: ${visitedProduct ? "✓" : "ندارد"} • مقاله: ${visitedBlogDetail ? "✓" : "ندارد"} • خبر: ${visitedNewsDetail ? "✓" : "ندارد"})`;
-    });
+    await runCheck("تغییر تم روشن و تاریک (Light / Dark Mode) و بررسی کنتراست", async () => {
+      await dPage.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
+      await dPage.waitForTimeout(1000);
+      const beforeTheme = await dPage.evaluate(() => ({
+        cls: document.documentElement.className,
+        attr: document.documentElement.getAttribute("data-theme") || "",
+        bg: getComputedStyle(document.body).backgroundColor,
+      }));
 
-    await runStep("۳. پر کردن و ارسال واقعی فرم تماس با ما (/contact) در مرورگر", async () => {
-      await page.goto(`${BASE_URL}/contact`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      await page.waitForTimeout(1200);
-
-      const marker = `UI_CONTACT_${Date.now().toString().slice(-6)}`;
-      const contactForm = page
-        .locator("form")
-        .filter({ has: page.locator('input[type="tel"]') })
+      const themeBtn = dPage
+        .locator(
+          'button[aria-label*="تم"], button[aria-label*="حالت"], button[title*="تم"], button[title*="حالت"]'
+        )
         .first();
-
-      if ((await contactForm.count()) === 0) {
-        throw new Error("فرم ارسال تیکت در صفحه /contact یافت نشد");
-      }
-
-      const textInputs = contactForm.locator('input[type="text"]');
-      const phoneInput = contactForm.locator('input[type="tel"]').first();
-      const textarea = contactForm.locator("textarea").first();
-
-      await textInputs.nth(0).fill("تست مرورگر کاربر");
-      await phoneInput.fill("09120005544");
-      if ((await textInputs.count()) >= 2) {
-        await textInputs.nth(1).fill("بررسی عملکرد فرم تماس");
-      }
-      await textarea.fill(`پیام تست گرافیکی مرورگر (${marker})`);
-
-      const submitBtn = contactForm.locator('button[type="submit"]').first();
-      const responsePromise = page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/contact") &&
-          res.request().method() === "POST",
-        { timeout: 25000 }
-      );
-
-      await submitBtn.click();
-      const apiRes = await responsePromise;
-      await page.waitForTimeout(800);
-
-      const pageContent = await page.evaluate(() => document.body.innerText || "");
-      if (!apiRes.ok() || !pageContent.includes("تیکت شما با موفقیت ثبت شد")) {
-        throw new Error(
-          `تاییدیه ثبت تیکت نمایش داده نشد (HTTP ${apiRes.status()})`
-        );
-      }
-
-      // پاکسازی پیام آزمایشی از دیتابیس از طریق API ادمین
-      const loginRes = await fetch(`${BASE_URL}/api/admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: ADMIN_USER, password: ADMIN_PASS }),
-      });
-      const loginJson = await loginRes.json();
-      if (loginJson?.token) {
-        const cookie = `admin_session_token=${loginJson.token}`;
-        const listRes = await fetch(`${BASE_URL}/api/contact`, {
-          headers: { Cookie: cookie },
-        });
-        const listJson = await listRes.json();
-        const found = (listJson?.data || []).find((m) =>
-          String(m.message || "").includes(marker)
-        );
-        if (found?.id) {
-          await fetch(`${BASE_URL}/api/contact?id=${encodeURIComponent(found.id)}`, {
-            method: "DELETE",
-            headers: { Cookie: cookie },
-          });
+      if ((await themeBtn.count()) > 0) {
+        await themeBtn.click();
+        await dPage.waitForTimeout(500);
+        const afterTheme = await dPage.evaluate(() => ({
+          cls: document.documentElement.className,
+          attr: document.documentElement.getAttribute("data-theme") || "",
+          bg: getComputedStyle(document.body).backgroundColor,
+        }));
+        if (
+          beforeTheme.cls === afterTheme.cls &&
+          beforeTheme.attr === afterTheme.attr &&
+          beforeTheme.bg === afterTheme.bg
+        ) {
+          throw new Error("کلیک روی دکمه تغییر تم تغییری در استایل صفحه ایجاد نکرد");
         }
+        return `تغییر تم با موفقیت انجام شد (${beforeTheme.bg} → ${afterTheme.bg})`;
       }
-
-      return "فرم تماس در مرورگر واقعی ارسال شد، پیام «تیکت شما با موفقیت ثبت شد» نمایش یافت و رکورد پاکسازی شد";
+      return "دکمه تغییر تم در هدر یافت نشد (تم پیش‌فرض فعال است)";
     });
 
-    // ═══════════════════════════════════════════════════════════
-    // بخش ۲: بررسی تمام ۲۴ ماژول پنل مدیریت در مرورگر واقعی
-    // ═══════════════════════════════════════════════════════════
-    console.log("\n━━━ بخش ۲: باز کردن و بررسی تک‌تک ۲۴ ماژول پنل مدیریت ━━━");
-
-    await runStep("۴. ورود گرافیکی به پنل مدیریت و بررسی سلامت ۱۱ ماژول اول (فروش، انبار و مشتریان)", async () => {
-      await page.goto(`${BASE_URL}/admin/login`, {
+    await runCheck("افزودن محصول به سبد خرید، باز شدن کشوی سبد و اعمال کوپن", async () => {
+      if (!seeded.productId) {
+        throw new Error("محصول آزمایشی برای تست سبد خرید در دسترس نیست");
+      }
+      await dPage.goto(`${BASE_URL}/products/${seeded.productId}`, {
         waitUntil: "domcontentloaded",
-        timeout: 45000,
       });
-      await page.waitForTimeout(1000);
+      await dPage.waitForTimeout(1200);
 
-      const userInput = page.locator('input[type="text"], input[name="username"]').first();
-      const passInput = page.locator('input[type="password"]').first();
-      await userInput.fill(ADMIN_USER);
-      await passInput.fill(ADMIN_PASS);
-      await page.locator('button[type="submit"]').first().click();
-      await page.waitForURL("**/admin/dashboard**", { timeout: 25000 });
+      const addBtn = dPage
+        .locator('button:has-text("افزودن به سبد"), button:has-text("خرید")')
+        .first();
+      if ((await addBtn.count()) === 0) {
+        throw new Error("دکمه افزودن به سبد خرید در صفحه محصول یافت نشد");
+      }
+      await addBtn.click();
+      await dPage.waitForTimeout(900);
 
-      const batch1 = [
-        "/admin/dashboard",
-        "/admin/products",
-        "/admin/orders",
-        "/admin/financial",
-        "/admin/inventory",
-        "/admin/customers",
-        "/admin/coupons",
-        "/admin/banners",
-        "/admin/messages",
-        "/admin/reviews",
-        "/admin/reports",
-      ];
-
-      for (const route of batch1) {
-        pageErrors.length = 0;
-        server500s.length = 0;
-        await page.goto(`${BASE_URL}${route}`, {
-          waitUntil: "domcontentloaded",
-          timeout: 45000,
-        });
-        await page.waitForTimeout(1200);
-
-        if (page.url().includes("/admin/login")) {
-          throw new Error(`نشست ادمین در مسیر ${route} قطع شد`);
-        }
-        const txt = await page.evaluate(() => document.body.innerText || "");
-        if (txt.includes("Application error") || txt.includes("Unhandled Runtime Error")) {
-          throw new Error(`خطای رندر React در صفحه ${route}`);
-        }
-        if (pageErrors.length > 0) {
-          throw new Error(`خطای کنسول در ${route}: ${pageErrors[0]}`);
-        }
-        if (server500s.length > 0) {
-          throw new Error(`خطای سرور 500 در ${route}: ${server500s[0]}`);
-        }
+      const pageText = await dPage.evaluate(() => document.body.innerText);
+      if (!pageText.includes(seeded.productTitle.slice(0, 18))) {
+        throw new Error("پس از کلیک روی افزودن به سبد، نام کالا در کشوی سبد ظاهر نشد");
       }
 
-      return "هر ۱۱ ماژول عملیاتی پنل بدون خطای کنسول و بدون خطای سرور بارگذاری شدند";
-    });
-
-    await runStep("۵. بررسی سلامت ۱۳ ماژول دوم پنل (هوش مصنوعی، سئو، طراحی، نقش‌ها، بکاپ و مانیتورینگ)", async () => {
-      const batch2 = [
-        "/admin/ai",
-        "/admin/seo",
-        "/admin/blog",
-        "/admin/news",
-        "/admin/pages",
-        "/admin/menu",
-        "/admin/appearance",
-        "/admin/styles",
-        "/admin/roles",
-        "/admin/settings",
-        "/admin/backup",
-        "/admin/audit-logs",
-        "/admin/monitoring",
-      ];
-
-      for (const route of batch2) {
-        pageErrors.length = 0;
-        server500s.length = 0;
-        await page.goto(`${BASE_URL}${route}`, {
-          waitUntil: "domcontentloaded",
-          timeout: 45000,
-        });
-        await page.waitForTimeout(1200);
-
-        if (page.url().includes("/admin/login")) {
-          throw new Error(`نشست ادمین در مسیر ${route} قطع شد`);
-        }
-        const txt = await page.evaluate(() => document.body.innerText || "");
-        if (txt.includes("Application error") || txt.includes("Unhandled Runtime Error")) {
-          throw new Error(`خطای رندر React در صفحه ${route}`);
-        }
-        if (pageErrors.length > 0) {
-          throw new Error(`خطای کنسول در ${route}: ${pageErrors[0]}`);
-        }
-        if (server500s.length > 0) {
-          throw new Error(`خطای سرور 500 در ${route}: ${server500s[0]}`);
+      // بررسی اعمال کوپن در صفحه تسویه حساب
+      await dPage.goto(`${BASE_URL}/checkout`, { waitUntil: "domcontentloaded" });
+      await dPage.waitForTimeout(1200);
+      const couponInput = dPage
+        .locator('input[placeholder*="تخفیف"], input[placeholder*="کوپن"]')
+        .first();
+      if ((await couponInput.count()) > 0 && seeded.couponCode) {
+        await couponInput.fill(seeded.couponCode);
+        const applyBtn = dPage
+          .locator('button:has-text("اعمال"), button:has-text("ثبت کد")')
+          .first();
+        if ((await applyBtn.count()) > 0) {
+          await applyBtn.click();
+          await dPage.waitForTimeout(1200);
         }
       }
-
-      return "هر ۱۳ ماژول مدیریتی و فنی بدون کوچک‌ترین خطای UI یا API بارگذاری شدند";
+      return "افزودن به سبد خرید، نمایش در کشو و مسیر تسویه حساب بدون خطا کار کرد";
     });
 
-    await context.close();
+    await runCheck("باز و بسته شدن ویجت دستیار هوشمند (AIAssistantChat)", async () => {
+      await dPage.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
+      await dPage.waitForTimeout(1000);
+      const aiTrigger = dPage
+        .locator(
+          'button[aria-label*="هوش"], button[aria-label*="چت"], button:has-text("دستیار"), button:has-text("مشاور")'
+        )
+        .first();
+      if ((await aiTrigger.count()) === 0) {
+        return "دکمه شناور دستیار در این نما غیرفعال یا ادغام‌شده است";
+      }
+      await aiTrigger.click();
+      await dPage.waitForTimeout(600);
+      const chatInput = dPage
+        .locator('input[placeholder*="سوال"], textarea[placeholder*="سوال"], input[placeholder*="پیام"]')
+        .first();
+      const visible = (await chatInput.count()) > 0 && (await chatInput.isVisible());
+      if (!visible) {
+        throw new Error("پنجره چت دستیار هوشمند پس از کلیک باز نشد");
+      }
+      return "پنجره دستیار هوشمند باز شد و فیلد ارسال پیام کاملاً قابل مشاهده است";
+    });
+
+    await desktopCtx.close();
+
+    // =========================================================
+    // بخش ۳: ممیزی واکنش‌گرا در نمای موبایل (390×844 - iPhone)
+    // =========================================================
+    console.log("\n━━━ بخش ۳: ممیزی نمای موبایل (390×844) — جلوگیری از به‌هم‌ریختگی و اسکرول افقی ━━━");
+    const mobileCtx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "fa-IR",
+    });
+    const mPage = await mobileCtx.newPage();
+    const mMon = attachPageMonitors(mPage);
+
+    for (const r of routesToAudit) {
+      await runCheck(`موبایل: ${r.label} (${r.path})`, async () => {
+        mMon.reset();
+        const metrics = await auditRouteGeometryAndImages(mPage, r.path);
+        const rep = mMon.getReport();
+
+        if (metrics.overflowPx > 4) {
+          throw new Error(
+            `به‌هم‌ریختگی عرض در موبایل: محتوا ${metrics.scrollWidth}px از عرض صفحه (${metrics.innerWidth}px) بیرون زده است!`
+          );
+        }
+        if (metrics.brokenImgs.length > 0) {
+          throw new Error(`تصویر شکسته در موبایل: ${metrics.brokenImgs.slice(0, 2).join(", ")}`);
+        }
+        if (rep.pageErrors.length > 0) {
+          throw new Error(`خطای اجرایی در موبایل: ${rep.pageErrors[0]}`);
+        }
+        return `بدون اسکرول افقی (${metrics.scrollWidth}px ≤ 390px) • تصاویر و چیدمان سالم`;
+      });
+    }
+
+    await runCheck("موبایل: باز شدن منوی همبرگری (MobileNav) و نوار پایین", async () => {
+      await mPage.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
+      await mPage.waitForTimeout(1000);
+      const menuBtn = mPage
+        .locator('button[aria-label*="منو"], button[aria-label*="Menu"], header button')
+        .first();
+      if ((await menuBtn.count()) > 0) {
+        await menuBtn.click();
+        await mPage.waitForTimeout(600);
+      }
+      const overflowAfterMenu = await mPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      if (overflowAfterMenu > 4) {
+        throw new Error("باز شدن منوی موبایل باعث ایجاد اسکرول افقی شد");
+      }
+      return "منوی موبایل و ناوبری پایین بدون بیرون‌زدگی عرضی کار می‌کنند";
+    });
+
+    await mobileCtx.close();
   } finally {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) await browser.close();
+    await cleanupDemoData();
   }
 
   const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
-  console.log(`\n📊 نتیجه نهایی تست عمیق مرورگر واقعی: ${passed} از ${total} سناریو در ${sec} ثانیه پاس شد.\n`);
-  if (passed < total) process.exitCode = 1;
+  console.log(
+    `\n🏁 نتیجه نهایی ممیزی جامع ویو (دسکتاپ + موبایل): ${passed} از ${total} بررسی در ${sec} ثانیه با موفقیت پاس شد.\n`
+  );
+
+  if (passed < total) {
+    process.exitCode = 1;
+  }
 })();

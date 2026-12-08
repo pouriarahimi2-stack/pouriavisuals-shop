@@ -22,6 +22,7 @@ export interface FullCatalogProduct {
   image?: string;
   images?: string[];
   description?: string;
+  short_description?: string;
   warranty?: string;
   meta_title?: string;
   meta_description?: string;
@@ -191,6 +192,10 @@ const EMPTY_FORM = (): Partial<FullCatalogProduct> => ({
   image: "",
   images: [],
   description: "",
+  short_description: "",
+  meta_title: "",
+  meta_description: "",
+  specs: {},
   shipping_type: "both",
 });
 
@@ -212,6 +217,9 @@ export function AdminProducts(_props: any = {}) {
   const [editSaving, setEditSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<"basic" | "images">("basic");
   const [profitPctLocal, setProfitPctLocal] = useState<number>(25);
+  const [generatingAiSeo, setGeneratingAiSeo] = useState(false);
+  const [newSpecKey, setNewSpecKey] = useState("");
+  const [newSpecVal, setNewSpecVal] = useState("");
 
   const [uploadingImages, setUploadingImages] = useState(false);
   const [imageDragOver, setImageDragOver] = useState(false);
@@ -260,6 +268,55 @@ export function AdminProducts(_props: any = {}) {
   const notify = (text: string, type: "success" | "error" = "success") => {
     setFeedback({ type, text });
     setTimeout(() => setFeedback(null), 4500);
+  };
+
+  const handleAutoGenerateProductSeo = async () => {
+    const cleanTitle = String(editForm.title || "").trim();
+    if (!cleanTitle) {
+      notify("❌ ابتدا عنوان محصول را وارد کنید تا هوش مصنوعی مشخصات را تولید کند.", "error");
+      return;
+    }
+
+    soundEngine.playClick();
+    setGeneratingAiSeo(true);
+    try {
+      const res = await fetch("/api/admin/ai-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate_product_seo",
+          title: cleanTitle,
+          category: editForm.category || "",
+          brand: editForm.brand || "",
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        soundEngine.playSuccess();
+        setEditForm((prev) => ({
+          ...prev,
+          description: json.data.description || prev.description || "",
+          short_description: json.data.short_description || prev.short_description || "",
+          meta_title: json.data.meta_title || prev.meta_title || "",
+          meta_description: json.data.meta_description || prev.meta_description || "",
+          warranty:
+            prev.warranty && prev.warranty.trim()
+              ? prev.warranty
+              : json.data.warranty || prev.warranty || "",
+          specs: {
+            ...(prev.specs || {}),
+            ...(json.data.specs || {}),
+          },
+        }));
+        notify("✨ مشخصات فنی، توضیحات تخصصی و متاتگ‌های سئو با هوش مصنوعی تکمیل شدند.");
+      } else {
+        notify("❌ " + (json.message || "خطا در تولید محتوای هوشمند"), "error");
+      }
+    } catch {
+      notify("❌ خطا در ارتباط با سرویس هوش مصنوعی", "error");
+    } finally {
+      setGeneratingAiSeo(false);
+    }
   };
 
   const fetchCatalog = useCallback(async () => {
@@ -453,6 +510,10 @@ export function AdminProducts(_props: any = {}) {
             : (editForm.images || []).filter(isRealUrl)[0] || "/placeholder.png",
         shipping_type: editForm.shipping_type || "both",
         color_options: localColors,
+        specs: editForm.specs || {},
+        short_description: String(editForm.short_description || "").trim(),
+        meta_title: String(editForm.meta_title || "").trim(),
+        meta_description: String(editForm.meta_description || "").trim(),
       };
       const res = await fetch("/api/products", {
         method: "POST",
@@ -1190,16 +1251,36 @@ export function AdminProducts(_props: any = {}) {
             <div className="p-5 space-y-4 flex-1 text-xs">
               {activeTab === "basic" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
-                  <div className="sm:col-span-2">
-                    <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">
-                      عنوان محصول *
-                    </label>
-                    <input
-                      type="text"
-                      value={editForm.title || ""}
-                      onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
-                      className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none font-bold"
-                    />
+                  <div className="sm:col-span-2 space-y-2.5">
+                    <div>
+                      <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">
+                        عنوان محصول *
+                      </label>
+                      <input
+                        type="text"
+                        value={editForm.title || ""}
+                        onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
+                        className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none font-bold"
+                      />
+                    </div>
+                    <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+                      <div className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <strong className="text-indigo-400 block">
+                          🤖 دستیار هوشمند تولید مشخصات و سئو:
+                        </strong>
+                        با وارد کردن نام کالا، جدول مشخصات فنی، توضیحات سئوشده و متاتگ‌های گوگل را یکجا بسازید.
+                      </div>
+                      <button
+                        type="button"
+                        disabled={generatingAiSeo || !String(editForm.title || "").trim()}
+                        onClick={handleAutoGenerateProductSeo}
+                        className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] shadow-md cursor-pointer transition disabled:opacity-50 shrink-0"
+                      >
+                        {generatingAiSeo
+                          ? "⏳ در حال تولید هوشمند..."
+                          : "✨ تکمیل خودکار مشخصات و سئو"}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">
@@ -1420,16 +1501,180 @@ export function AdminProducts(_props: any = {}) {
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">
-                      توضیحات
+                      توضیحات کامل محصول
                     </label>
                     <textarea
-                      rows={4}
+                      rows={5}
                       value={editForm.description || ""}
                       onChange={(e) =>
                         setEditForm((f) => ({ ...f, description: e.target.value }))
                       }
-                      className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none resize-none"
+                      className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none resize-y leading-relaxed"
                     />
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-3 p-4 rounded-2xl bg-[var(--input-bg)]/50 border border-[var(--card-border)]">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-black text-[var(--accent-blue)]">
+                        ⚙️ جدول مشخصات فنی کالا ({Object.keys(editForm.specs || {}).length} مورد)
+                      </label>
+                      {Object.keys(editForm.specs || {}).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setEditForm((f) => ({ ...f, specs: {} }))}
+                          className="text-[10px] text-rose-400 hover:underline font-bold cursor-pointer"
+                        >
+                          پاکسازی همه مشخصات
+                        </button>
+                      )}
+                    </div>
+
+                    {Object.entries(editForm.specs || {}).length > 0 && (
+                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                        {Object.entries(editForm.specs || {}).map(([sKey, sVal]) => (
+                          <div key={sKey} className="flex items-center gap-2">
+                            <span className="w-1/3 p-2 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] font-bold text-[11px] truncate">
+                              {sKey}
+                            </span>
+                            <input
+                              type="text"
+                              value={String(sVal ?? "")}
+                              onChange={(e) =>
+                                setEditForm((f) => ({
+                                  ...f,
+                                  specs: { ...(f.specs || {}), [sKey]: e.target.value },
+                                }))
+                              }
+                              className="flex-1 p-2 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-[11px] outline-none focus:border-[var(--accent-blue)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((f) => {
+                                  const nextSpecs = { ...(f.specs || {}) };
+                                  delete nextSpecs[sKey];
+                                  return { ...f, specs: nextSpecs };
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-rose-400 hover:bg-rose-500 hover:text-white font-black cursor-pointer"
+                              title="حذف مشخصه"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={newSpecKey}
+                        onChange={(e) => setNewSpecKey(e.target.value)}
+                        placeholder="نام مشخصه (مثلاً: توان مصرفی)"
+                        className="w-full sm:w-2/5 p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={newSpecVal}
+                        onChange={(e) => setNewSpecVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (newSpecKey.trim() && newSpecVal.trim()) {
+                              setEditForm((f) => ({
+                                ...f,
+                                specs: {
+                                  ...(f.specs || {}),
+                                  [newSpecKey.trim()]: newSpecVal.trim(),
+                                },
+                              }));
+                              setNewSpecKey("");
+                              setNewSpecVal("");
+                            }
+                          }
+                        }}
+                        placeholder="مقدار (مثلاً: ۲۰۰۰ وات)"
+                        className="flex-1 p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newSpecKey.trim() || !newSpecVal.trim()) return;
+                          setEditForm((f) => ({
+                            ...f,
+                            specs: {
+                              ...(f.specs || {}),
+                              [newSpecKey.trim()]: newSpecVal.trim(),
+                            },
+                          }));
+                          setNewSpecKey("");
+                          setNewSpecVal("");
+                        }}
+                        className="px-3.5 py-2.5 rounded-xl bg-[var(--accent-blue)] text-white font-black text-xs cursor-pointer shrink-0"
+                      >
+                        + افزودن مشخصه
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-3 p-4 rounded-2xl bg-[var(--input-bg)]/50 border border-[var(--card-border)]">
+                    <span className="block text-xs font-black text-emerald-400">
+                      🔍 تنظیمات سئو گوگل و متاتگ‌های اختصاصی محصول
+                    </span>
+
+                    <div>
+                      <label className="block font-bold mb-1 text-[var(--text-secondary)]">
+                        معرفی کوتاه بالای صفحه (Short Description):
+                      </label>
+                      <input
+                        type="text"
+                        value={editForm.short_description || ""}
+                        onChange={(e) =>
+                          setEditForm((f) => ({ ...f, short_description: e.target.value }))
+                        }
+                        placeholder="خلاصه ۱ تا ۲ جمله‌ای از مزیت اصلی محصول..."
+                        className="w-full p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="font-bold text-[var(--text-secondary)]">
+                          عنوان سئو گوگل (Meta Title):
+                        </label>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {(editForm.meta_title || "").length}/65
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        value={editForm.meta_title || ""}
+                        onChange={(e) =>
+                          setEditForm((f) => ({ ...f, meta_title: e.target.value }))
+                        }
+                        className="w-full p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <label className="font-bold text-[var(--text-secondary)]">
+                          توضیحات متای گوگل (Meta Description):
+                        </label>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {(editForm.meta_description || "").length}/160
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={editForm.meta_description || ""}
+                        onChange={(e) =>
+                          setEditForm((f) => ({ ...f, meta_description: e.target.value }))
+                        }
+                        className="w-full p-2.5 rounded-xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs outline-none resize-none"
+                      />
+                    </div>
                   </div>
                 </div>
               )}

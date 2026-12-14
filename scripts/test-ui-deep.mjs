@@ -28,28 +28,26 @@ const ADMIN_PASS = String(
   ENV.E2E_ADMIN_PASSWORD || ENV.ADMIN_PASSWORD || ENV.ADMIN_MASTER_PIN || ""
 ).trim();
 
-async function apiReq(endpoint, options = {}, timeoutMs = 30000) {
-  const url = endpoint.startsWith("http") ? endpoint : `${BASE_URL}${endpoint}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      ...options,
-      headers: {
-        Connection: "close",
-        ...(options.headers || {}),
-      },
-      signal: controller.signal,
-    });
-    const text = await res.text();
-    let json = null;
+async function apiReq(endpoint, options = {}, timeoutMs = 35000) {
+  const url = endpoint.startsWith("http") ? endpoint : BASE_URL + endpoint;
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      json = JSON.parse(text);
-    } catch {}
-    return { status: res.status, ok: res.ok, text, json };
-  } finally {
-    clearTimeout(timer);
+      const res = await fetch(url, { ...options, headers: { Connection: "close", ...(options.headers || {}) }, signal: controller.signal });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      return { status: res.status, ok: res.ok, text, json };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1500 * attempt));
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastErr;
 }
 
 async function launchBrowser() {
@@ -206,46 +204,19 @@ async function seedDemoData() {
 async function cleanupDemoData() {
   if (!seeded.cookie) return;
   const removed = [];
-  if (seeded.productId) {
-    const r = await apiReq(
-      `/api/admin/products?id=${encodeURIComponent(seeded.productId)}`,
-      { method: "DELETE", headers: { Cookie: seeded.cookie } }
-    );
-    if (r.ok) removed.push("کالا");
-  }
-  if (seeded.bannerId) {
-    const r = await apiReq(
-      `/api/admin/banners?id=${encodeURIComponent(seeded.bannerId)}`,
-      { method: "DELETE", headers: { Cookie: seeded.cookie } }
-    );
-    if (r.ok) removed.push("بنر");
-  }
-  if (seeded.couponId) {
-    const r = await apiReq(
-      `/api/admin/coupons?id=${encodeURIComponent(seeded.couponId)}`,
-      { method: "DELETE", headers: { Cookie: seeded.cookie } }
-    );
-    if (r.ok) removed.push("کوپن");
-  }
-  if (seeded.blogId) {
-    const r = await apiReq(
-      `/api/blogs?id=${encodeURIComponent(seeded.blogId)}`,
-      { method: "DELETE", headers: { Cookie: seeded.cookie } }
-    );
-    if (r.ok) removed.push("مقاله");
-  }
-  if (seeded.newsId) {
-    const r = await apiReq(
-      `/api/admin/news?id=${encodeURIComponent(seeded.newsId)}`,
-      { method: "DELETE", headers: { Cookie: seeded.cookie } }
-    );
-    if (r.ok) removed.push("خبر");
-  }
-  console.log(
-    `🧹 پاکسازی داده‌های موقت ویو: ${
-      removed.length > 0 ? removed.join("، ") + " حذف شدند" : "موردی باقی نمانده بود"
-    }.`
-  );
+  const safeDel = async (url, label) => { try { const r = await apiReq(url, { method: "DELETE", headers: { Cookie: seeded.cookie } }); if (r.ok) removed.push(label); } catch {} };
+  if (seeded.productId) await safeDel("/api/admin/products?id=" + encodeURIComponent(seeded.productId), "کالا");
+  if (seeded.bannerId) await safeDel("/api/admin/banners?id=" + encodeURIComponent(seeded.bannerId), "بنر");
+  if (seeded.couponId) await safeDel("/api/admin/coupons?id=" + encodeURIComponent(seeded.couponId), "کوپن");
+  if (seeded.blogId) await safeDel("/api/blogs?id=" + encodeURIComponent(seeded.blogId), "مقاله");
+  if (seeded.newsId) await safeDel("/api/admin/news?id=" + encodeURIComponent(seeded.newsId), "خبر");
+  try {
+    const pList = await apiReq("/api/products?t=" + Date.now());
+    for (const p of (pList.json?.products || pList.json?.data || [])) { if (String(p.title || "").includes("آزمایشی ممیزی ویو")) await safeDel("/api/admin/products?id=" + encodeURIComponent(p.id), "کالای باقی‌مانده"); }
+    const bList = await apiReq("/api/admin/banners?t=" + Date.now(), { headers: { Cookie: seeded.cookie } });
+    for (const b of (bList.json?.banners || bList.json?.data || [])) { if (String(b.title || "").includes("تست رابط کاربری")) await safeDel("/api/admin/banners?id=" + encodeURIComponent(b.id), "بنر باقی‌مانده"); }
+  } catch {}
+  console.log("🧹 پاکسازی داده‌های موقت ویو: " + (removed.length > 0 ? removed.join("، ") + " حذف شدند" : "موردی باقی نمانده بود") + ".");
 }
 
 function attachPageMonitors(page) {
@@ -376,6 +347,11 @@ async function auditRouteGeometryAndImages(page, routePath) {
       { path: "/track-order", label: "رهگیری سفارش" },
       { path: "/contact", label: "تماس با ما" },
       { path: "/about", label: "درباره ما" },
+      { path: "/privacy", label: "سیاست حفظ حریم خصوصی" },
+      { path: "/terms", label: "قوانین استفاده از سایت" },
+      { path: "/refund-policy", label: "سیاست بازگشت وجه" },
+      { path: "/cookie-policy", label: "سیاست کوکی‌ها" },
+      { path: "/unsubscribe", label: "لغو اشتراک ایمیل" },
     ];
 
     // =========================================================

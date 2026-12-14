@@ -60,6 +60,7 @@ export default function UserLoginPage() {
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regConfirmPassword, setRegConfirmPassword] = useState("");
+  const [regConsentAccepted, setRegConsentAccepted] = useState(false);
 
   const [animPhase, setAnimPhase] = useState<"idle" | "merging" | "verified">(
     "idle"
@@ -420,6 +421,11 @@ export default function UserLoginPage() {
 
     if (regPassword.length < 6) {
       setErrorMessage("کلمه عبور باید حداقل ۶ کاراکتر باشد.");
+      return;
+    }
+
+    if (!regConsentAccepted) {
+      setErrorMessage("لطفاً قوانین سایت، سیاست حفظ حریم خصوصی و شرط حداقل سن قانونی را تایید نمایید.");
       return;
     }
 
@@ -800,6 +806,25 @@ export default function UserLoginPage() {
                         />
                       </div>
                     </div>
+                    <label className="flex items-start gap-2 pt-1 text-[11px] text-[var(--text-secondary)] leading-relaxed cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={regConsentAccepted}
+                        onChange={(e) => setRegConsentAccepted(e.target.checked)}
+                        className="mt-1 w-4 h-4 accent-[var(--accent-blue)] cursor-pointer shrink-0"
+                      />
+                      <span>
+                        <Link href="/terms" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                          قوانین استفاده از سایت
+                        </Link>{" "}
+                        و{" "}
+                        <Link href="/privacy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                          سیاست حفظ حریم خصوصی
+                        </Link>{" "}
+                        را می‌پذیرم و تایید می‌کنم حداقل ۱۸ سال تمام سن دارم (یا با اجازه ولی قانونی اقدام می‌کنم).
+                      </span>
+                    </label>
                     <button
                       type="submit"
                       disabled={loading}

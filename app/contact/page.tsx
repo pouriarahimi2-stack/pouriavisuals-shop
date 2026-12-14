@@ -25,6 +25,7 @@ export default function ContactPage() {
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [contactConsentAccepted, setContactConsentAccepted] = useState(false);
 
   useEffect(() => {
     const loadInfo = () => {
@@ -46,6 +47,10 @@ export default function ContactPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim() || !message.trim()) return;
+    if (!contactConsentAccepted) {
+      setError("لطفاً موافقت خود با سیاست حفظ حریم خصوصی جهت پاسخگویی را تایید نمایید.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -270,6 +275,23 @@ export default function ContactPage() {
                     className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] leading-relaxed transition"
                   />
                 </div>
+
+                <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={contactConsentAccepted}
+                    onChange={(e) => setContactConsentAccepted(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--accent-blue)] cursor-pointer shrink-0"
+                  />
+                  <span>
+                    با پردازش اطلاعات تماس خود مطابق{" "}
+                    <Link href="/privacy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                      سیاست حفظ حریم خصوصی
+                    </Link>{" "}
+                    جهت پاسخگویی به این پیام موافقم.
+                  </span>
+                </label>
 
                 <button
                   type="submit"

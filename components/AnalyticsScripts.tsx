@@ -1,10 +1,11 @@
 // File Path: components/AnalyticsScripts.tsx
 "use client";
 
-import React, { useEffect, Suspense } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import Script from "next/script";
 import { usePathname, useSearchParams } from "next/navigation";
 import { trackAnalyticsEvent } from "@/lib/analyticsEvents";
+import { readStoredCookieConsent } from "@/components/CookieConsentBanner";
 
 function RoutePageViewTracker({
   gtmId,
@@ -39,6 +40,22 @@ export default function AnalyticsScripts({
   gtmId?: string;
   ga4Id?: string;
 }) {
+  const [hasConsent, setHasConsent] = useState(false);
+
+  useEffect(() => {
+    const existing = readStoredCookieConsent();
+    setHasConsent(Boolean(existing?.analytics));
+
+    const onConsentUpdate = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      setHasConsent(Boolean(detail?.analytics));
+    };
+
+    window.addEventListener("axon_cookie_consent_updated", onConsentUpdate);
+    return () =>
+      window.removeEventListener("axon_cookie_consent_updated", onConsentUpdate);
+  }, []);
+
   const cleanGtm = /^GTM-[A-Z0-9]+$/i.test(String(gtmId || "").trim())
     ? String(gtmId).trim().toUpperCase()
     : "";
@@ -46,7 +63,7 @@ export default function AnalyticsScripts({
     ? String(ga4Id).trim().toUpperCase()
     : "";
 
-  if (!cleanGtm && !cleanGa4) return null;
+  if ((!cleanGtm && !cleanGa4) || !hasConsent) return null;
 
   return (
     <>
@@ -73,6 +90,7 @@ export default function AnalyticsScripts({
       {cleanGa4 && (
         <>
           <Script
+            id="axon-ga4-src"
             src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(cleanGa4)}`}
             strategy="afterInteractive"
           />

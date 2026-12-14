@@ -66,6 +66,7 @@ export default function AdminCustomers() {
   const [smsText, setSmsText] = useState("");
 
   const [sendingSms, setSendingSms] = useState(false);
+  const [deletionRequests, setDeletionRequests] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
@@ -85,6 +86,20 @@ export default function AdminCustomers() {
   )
     .replace(/^https?:\/\//i, "")
     .replace(/\/+$/, "");
+
+  const loadDeletionRequests = useCallback(async () => {
+    try {
+      const r = await fetch("/api/user/delete-request?t=" + Date.now(), { cache: "no-store" });
+      const j = await r.json();
+      if (j.success && Array.isArray(j.requests)) {
+        setDeletionRequests(j.requests.filter((x: any) => x.status === "pending"));
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadDeletionRequests();
+  }, [loadDeletionRequests]);
 
   const showFeedback = (text: string, type: "success" | "error" = "success") => {
     setActionFeedback({ type, text });
@@ -468,6 +483,53 @@ export default function AdminCustomers() {
 
   return (
     <div className="space-y-6 font-sans select-text text-[var(--text-primary)]" dir="rtl">
+      {deletionRequests.length > 0 && (
+        <div className="p-4 rounded-3xl bg-rose-500/10 border border-rose-500/30 space-y-2.5 text-xs">
+          <div className="font-black text-rose-500">
+            🗑️ درخواست‌های ثبت‌شده حذف حساب و اطلاعات شخصی کاربران ({deletionRequests.length} مورد):
+          </div>
+          <div className="space-y-2">
+            {deletionRequests.map((reqItem) => (
+              <div
+                key={reqItem.id}
+                className="p-3 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2"
+              >
+                <div>
+                  <span className="font-black">{reqItem.fullName}</span> •{" "}
+                  <span className="font-mono text-[var(--accent-blue)]" dir="ltr">
+                    {reqItem.phone}
+                  </span>
+                  {reqItem.reason && (
+                    <span className="text-[var(--text-secondary)]"> — {reqItem.reason}</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!confirm(`آیا اطلاعات مشتری ${reqItem.phone} پاکسازی و درخواست تکمیل شود؟`)) return;
+                    const res = await fetch("/api/user/delete-request", {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        id: reqItem.id,
+                        phone: reqItem.phone,
+                        deleteCustomerRecord: true,
+                      }),
+                    });
+                    const j = await res.json();
+                    showFeedback(j.message || "درخواست حذف داده انجام شد.");
+                    loadDeletionRequests();
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] cursor-pointer"
+                >
+                  تایید و حذف اطلاعات مشتری
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {actionFeedback && (
         <div
           className={

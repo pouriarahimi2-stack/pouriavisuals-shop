@@ -200,6 +200,9 @@ function AccountDashboardContent() {
   const [profAddress, setProfAddress] = useState("");
   const [profPostalCode, setProfPostalCode] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [delReason, setDelReason] = useState("");
+  const [delSubmitting, setDelSubmitting] = useState(false);
+  const [delResultMsg, setDelResultMsg] = useState<string | null>(null);
 
   const fetchWalletBalance = useCallback(async (phoneVal: string) => {
     const cleanPhone = String(phoneVal || "").replace(/\D/g, "");
@@ -888,6 +891,59 @@ function AccountDashboardContent() {
               ? "در حال ذخیره مشخصات..."
               : "💾 ذخیره مشخصات و نشانی پیش‌فرض"}
           </button>
+
+          <div className="pt-5 border-t border-[var(--card-border)] space-y-3">
+            <h3 className="font-black text-xs text-rose-500">
+              🗑️ درخواست حذف حساب کاربری و اطلاعات شخصی (حق فراموش شدن)
+            </h3>
+            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              مطابق سیاست حفظ حریم خصوصی، در صورت تمایل می‌توانید درخواست پاکسازی کامل اطلاعات شخصی خود را ثبت نمایید.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={delReason}
+                onChange={(e) => setDelReason(e.target.value)}
+                placeholder="علت درخواست (اختیاری)..."
+                className="flex-1 p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] text-xs outline-none"
+              />
+              <button
+                type="button"
+                disabled={delSubmitting || !user?.phone}
+                onClick={async () => {
+                  if (!confirm("آیا از ثبت درخواست حذف کامل اطلاعات شخصی خود اطمینان دارید؟")) return;
+                  setDelSubmitting(true);
+                  setDelResultMsg(null);
+                  try {
+                    const res = await fetch("/api/user/delete-request", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        phone: user?.phone,
+                        fullName: profName || user?.full_name || "",
+                        reason: delReason,
+                      }),
+                    });
+                    const json = await res.json();
+                    setDelResultMsg(json.message || "درخواست ثبت شد.");
+                    setDelReason("");
+                  } catch {
+                    setDelResultMsg("خطا در ثبت درخواست.");
+                  } finally {
+                    setDelSubmitting(false);
+                  }
+                }}
+                className="px-4 py-3 rounded-2xl bg-rose-500/15 text-rose-500 border border-rose-500/30 hover:bg-rose-600 hover:text-white font-black text-xs cursor-pointer transition shrink-0"
+              >
+                {delSubmitting ? "در حال ثبت..." : "ثبت درخواست حذف اطلاعات"}
+              </button>
+            </div>
+            {delResultMsg && (
+              <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 text-[11px] font-bold">
+                ✓ {delResultMsg}
+              </div>
+            )}
+          </div>
         </form>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">

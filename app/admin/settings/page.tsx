@@ -6,6 +6,7 @@ import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import MediaUploadModal from "@/components/admin/MediaUploadModal";
 import { applyFaviconToDOM } from "@/lib/realtimeSync";
+import { DEFAULT_PRIVACY_POLICY, DEFAULT_TERMS_OF_SERVICE, DEFAULT_REFUND_POLICY, DEFAULT_COOKIE_POLICY } from "@/lib/legalDefaults";
 
 interface SystemSettingsFormState {
   maintenanceMode: boolean;
@@ -61,6 +62,16 @@ interface SystemSettingsFormState {
   youtube_url: string;
   aparat_url: string;
   floatingChatEnabled: boolean;
+  legal_entity_name: string;
+  business_registration_id: string;
+  cookieConsentEnabled: boolean;
+  cookieBannerTitle: string;
+  cookieBannerText: string;
+  minLegalAge: string;
+  privacyPolicyContent: string;
+  termsOfServiceContent: string;
+  refundPolicyContent: string;
+  cookiePolicyContent: string;
 }
 
 type SettingsTab =
@@ -69,7 +80,8 @@ type SettingsTab =
   | "icons_branding"
   | "seo_identity"
   | "shipping_checkout"
-  | "contact_socials";
+  | "contact_socials"
+  | "legal_compliance";
 
 export default function AdminGlobalSettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>("all");
@@ -130,6 +142,16 @@ export default function AdminGlobalSettingsPage() {
     youtube_url: "",
     aparat_url: "",
     floatingChatEnabled: true,
+    legal_entity_name: "",
+    business_registration_id: "",
+    cookieConsentEnabled: true,
+    cookieBannerTitle: "احترام به حریم خصوصی و تنظیمات کوکی‌ها",
+    cookieBannerText: "ما برای عملکرد صحیح سبد خرید، امنیت حساب کاربری و بهبود تجربه شما از کوکی‌ها استفاده می‌کنیم. کوکی‌های تحلیلی تنها با اجازه شما فعال می‌شوند.",
+    minLegalAge: "18",
+    privacyPolicyContent: DEFAULT_PRIVACY_POLICY,
+    termsOfServiceContent: DEFAULT_TERMS_OF_SERVICE,
+    refundPolicyContent: DEFAULT_REFUND_POLICY,
+    cookiePolicyContent: DEFAULT_COOKIE_POLICY,
   });
 
   const [loading, setLoading] = useState(true);
@@ -238,6 +260,21 @@ export default function AdminGlobalSettingsPage() {
         youtube_url: String(s.youtube_url || ""),
         aparat_url: String(s.aparat_url || ""),
         floatingChatEnabled: Boolean(s.floatingChatEnabled ?? true),
+        legal_entity_name: String(s.legal_entity_name || ""),
+        business_registration_id: String(s.business_registration_id || ""),
+        cookieConsentEnabled: Boolean(s.cookieConsentEnabled ?? true),
+        cookieBannerTitle: String(
+          s.cookieBannerTitle || "احترام به حریم خصوصی و تنظیمات کوکی‌ها"
+        ),
+        cookieBannerText: String(
+          s.cookieBannerText ||
+            "ما برای عملکرد صحیح سبد خرید، امنیت حساب کاربری و بهبود تجربه شما از کوکی‌ها استفاده می‌کنیم. کوکی‌های تحلیلی تنها با اجازه شما فعال می‌شوند."
+        ),
+        minLegalAge: String(s.minLegalAge || "18"),
+        privacyPolicyContent: String(s.privacyPolicyContent || DEFAULT_PRIVACY_POLICY),
+        termsOfServiceContent: String(s.termsOfServiceContent || DEFAULT_TERMS_OF_SERVICE),
+        refundPolicyContent: String(s.refundPolicyContent || DEFAULT_REFUND_POLICY),
+        cookiePolicyContent: String(s.cookiePolicyContent || DEFAULT_COOKIE_POLICY),
       });
     } catch {
       setFeedback({ type: "err", text: "خطا در بارگذاری تنظیمات کلان سیستم." });
@@ -271,6 +308,7 @@ export default function AdminGlobalSettingsPage() {
         tipaxShippingCost: toNum(nextState.tipaxShippingCost),
         freeShippingThreshold: toNum(nextState.freeShippingThreshold),
         vatPercent: toNum(nextState.vatPercent),
+        minLegalAge: Math.max(13, Math.min(25, toNum(nextState.minLegalAge) || 18)),
       };
 
       const res = await fetch("/api/admin/settings", {
@@ -1475,6 +1513,146 @@ export default function AdminGlobalSettingsPage() {
                 }
                 placeholder="https://youtube.com/..."
                 className={monoInputCls}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── بخش ۶: قوانین سایت، حریم خصوصی، بازگشت وجه و رضایت کوکی ─── */}
+      {showSection("legal_compliance") && (
+        <div className="p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-6 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--card-border)] pb-4">
+            <div>
+              <h2 className="font-black text-sm text-[var(--accent-blue)]">
+                ⚖️ اسناد حقوقی فروشگاه، تنظیمات رضایت کوکی و هویت صنفی
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-1">
+                تمام متن‌های زیر مستقیماً در صفحات عمومی سایت (/privacy، /terms، /refund-policy، /cookie-policy) و بنر کوکی نمایش داده می‌شوند.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+              <Link href="/privacy" target="_blank" className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)]">
+                حریم خصوصی ↗
+              </Link>
+              <Link href="/terms" target="_blank" className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)]">
+                قوانین سایت ↗
+              </Link>
+              <Link href="/refund-policy" target="_blank" className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)]">
+                بازگشت وجه ↗
+              </Link>
+              <Link href="/cookie-policy" target="_blank" className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)]">
+                سیاست کوکی ↗
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className={labelCls}>نام صاحب امتیاز / شخص حقوقی:</label>
+              <input
+                type="text"
+                value={form.legal_entity_name}
+                onChange={(e) => setForm({ ...form, legal_entity_name: e.target.value })}
+                placeholder="مثال: پوریا رحیمی / شرکت آکسون کور"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>شماره ثبت / شناسه صنفی:</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={form.business_registration_id}
+                onChange={(e) => setForm({ ...form, business_registration_id: e.target.value })}
+                placeholder="شناسه صنفی یا ثبتی"
+                className={monoInputCls}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>حداقل سن قانونی ثبت‌نام و خرید (سال):</label>
+              <input
+                type="number"
+                min={13}
+                max={25}
+                dir="ltr"
+                value={form.minLegalAge}
+                onChange={(e) => setForm({ ...form, minLegalAge: e.target.value })}
+                className={monoInputCls}
+              />
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-black text-xs text-amber-500">🍪 تنظیمات بنر رضایت کوکی (Cookie Consent Banner)</span>
+              <label className="flex items-center gap-2 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.cookieConsentEnabled}
+                  onChange={(e) => setForm({ ...form, cookieConsentEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-[var(--accent-blue)] cursor-pointer"
+                />
+                <span>{form.cookieConsentEnabled ? "فعال برای بازدیدکنندگان جدید" : "غیرفعال"}</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className={labelCls}>عنوان بنر کوکی:</label>
+                <input
+                  type="text"
+                  value={form.cookieBannerTitle}
+                  onChange={(e) => setForm({ ...form, cookieBannerTitle: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelCls}>توضیح نمایشی بنر کوکی:</label>
+                <input
+                  type="text"
+                  value={form.cookieBannerText}
+                  onChange={(e) => setForm({ ...form, cookieBannerText: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div>
+              <label className={labelCls}>🔒 متن کامل سیاست حفظ حریم خصوصی (Privacy Policy):</label>
+              <textarea
+                rows={6}
+                value={form.privacyPolicyContent}
+                onChange={(e) => setForm({ ...form, privacyPolicyContent: e.target.value })}
+                className={inputCls + " leading-relaxed"}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>⚖️ متن کامل قوانین استفاده از سایت (Terms of Service):</label>
+              <textarea
+                rows={6}
+                value={form.termsOfServiceContent}
+                onChange={(e) => setForm({ ...form, termsOfServiceContent: e.target.value })}
+                className={inputCls + " leading-relaxed"}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>💳 متن کامل سیاست بازگشت وجه و عودت پول (Refund Policy):</label>
+              <textarea
+                rows={6}
+                value={form.refundPolicyContent}
+                onChange={(e) => setForm({ ...form, refundPolicyContent: e.target.value })}
+                className={inputCls + " leading-relaxed"}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>🍪 متن کامل سیاست کوکی‌ها (Cookie Policy):</label>
+              <textarea
+                rows={6}
+                value={form.cookiePolicyContent}
+                onChange={(e) => setForm({ ...form, cookiePolicyContent: e.target.value })}
+                className={inputCls + " leading-relaxed"}
               />
             </div>
           </div>

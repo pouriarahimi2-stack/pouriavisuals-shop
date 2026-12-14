@@ -62,6 +62,16 @@ export interface SystemSettingsData {
   // اتوماسیون و ویجت‌ها
   smartSliderEnabled: boolean;
   floatingChatEnabled: boolean;
+  legal_entity_name: string;
+  business_registration_id: string;
+  cookieConsentEnabled: boolean;
+  cookieBannerTitle: string;
+  cookieBannerText: string;
+  minLegalAge: number;
+  privacyPolicyContent: string;
+  termsOfServiceContent: string;
+  refundPolicyContent: string;
+  cookiePolicyContent: string;
   updatedAt?: string;
 }
 
@@ -115,6 +125,16 @@ export function normalizeSystemSettings(layoutCfg: any, rootRow?: any): SystemSe
     .toUpperCase();
 
   return {
+    legal_entity_name: String(sys.legal_entity_name ?? persisted.legal_entity_name ?? row.legal_entity_name ?? '').trim(),
+    business_registration_id: String(sys.business_registration_id ?? persisted.business_registration_id ?? row.business_registration_id ?? '').trim(),
+    cookieConsentEnabled: typeof sys.cookieConsentEnabled === 'boolean' ? sys.cookieConsentEnabled : true,
+    cookieBannerTitle: String(sys.cookieBannerTitle || 'احترام به حریم خصوصی و تنظیمات کوکی‌ها').trim(),
+    cookieBannerText: String(sys.cookieBannerText || 'ما برای عملکرد صحیح سبد خرید، امنیت حساب کاربری و بهبود تجربه شما از کوکی‌ها استفاده می‌کنیم. کوکی‌های تحلیلی تنها با اجازه شما فعال می‌شوند.').trim(),
+    minLegalAge: parseExactNum(sys.minLegalAge, 18) || 18,
+    privacyPolicyContent: String(sys.privacyPolicyContent || '').trim(),
+    termsOfServiceContent: String(sys.termsOfServiceContent || '').trim(),
+    refundPolicyContent: String(sys.refundPolicyContent || '').trim(),
+    cookiePolicyContent: String(sys.cookiePolicyContent || '').trim(),
     defaultShippingCost: parseExactNum(
       sys.defaultShippingCost ?? cfg.defaultShippingCost ?? cfg.shipping_cost,
       0

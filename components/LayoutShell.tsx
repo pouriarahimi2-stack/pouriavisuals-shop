@@ -11,6 +11,7 @@ import MobileBottomNav from "@/components/MobileBottomNav";
 import ThemeProvider from "@/components/ThemeProvider";
 import ClientLayoutEnhancer from "@/components/ClientLayoutEnhancer";
 import VpnGuardModal from "@/components/VpnGuardModal";
+import CookieConsentBanner from "@/components/CookieConsentBanner";
 import { useSiteInfo } from "@/context/SiteInfoContext";
 import { CompareProvider } from "@/context/CompareContext";
 import MaintenancePage from "@/app/maintenance/page";
@@ -67,7 +68,14 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     <ThemeProvider>
       <CompareProvider>
         <ClientLayoutEnhancer />
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:right-3 focus:z-[9999] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[var(--accent-blue)] focus:text-white focus:font-black focus:text-xs focus:shadow-xl"
+        >
+          پرش به محتوای اصلی
+        </a>
         <VpnGuardModal />
+        {!isAdminRoute && <CookieConsentBanner />}
         <div
           className="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] transition-colors duration-300"
           style={{ overflowX: "hidden" }}
@@ -79,7 +87,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
               !isAdminRoute ? "pt-20 sm:pt-24 md:pt-28 pb-20 md:pb-8" : "",
             ].join(" ")}
           >
-            {children}
+            <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>
           </main>
           {!isAdminRoute && (
             <>

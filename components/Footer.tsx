@@ -116,6 +116,12 @@ export default function Footer() {
   const postalCode = String(
     sysSettings.postal_code || persisted.postal_code || info.postal_code || ""
   ).trim();
+  const legalEntityName = String(
+    sysSettings.legal_entity_name || persisted.legal_entity_name || info.legal_entity_name || ""
+  ).trim();
+  const businessRegId = String(
+    sysSettings.business_registration_id || persisted.business_registration_id || info.business_registration_id || ""
+  ).trim();
   const workingHours = String(
     sysSettings.working_hours ||
       tbFooter.workingHours ||
@@ -395,6 +401,13 @@ export default function Footer() {
                     🕒 ساعات کاری: {workingHours}
                   </div>
                 )}
+                {(legalEntityName || businessRegId) && (
+                  <div className="text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--card-border)]">
+                    {legalEntityName ? `🏢 صاحب امتیاز: ${legalEntityName}` : ""}
+                    {legalEntityName && businessRegId ? " • " : ""}
+                    {businessRegId ? `شناسه ثبت/صنفی: ${businessRegId}` : ""}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -430,6 +443,34 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 items-start">
           {columnOrder.map((colKey) => renderColumn(colKey))}
         </div>
+        <div className="pt-5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-3 text-[11px] font-bold text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link href="/privacy" className="hover:text-[var(--accent-blue)] transition">
+              سیاست حفظ حریم خصوصی
+            </Link>
+            <Link href="/terms" className="hover:text-[var(--accent-blue)] transition">
+              قوانین استفاده از سایت
+            </Link>
+            <Link href="/refund-policy" className="hover:text-[var(--accent-blue)] transition">
+              سیاست بازگشت وجه
+            </Link>
+            <Link href="/cookie-policy" className="hover:text-[var(--accent-blue)] transition">
+              سیاست کوکی‌ها
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("axon_open_cookie_settings"));
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] text-[var(--text-primary)] cursor-pointer transition"
+          >
+            🍪 تنظیمات کوکی‌ها
+          </button>
+        </div>
+
         {copyrightText && (
           <div className="pt-6 border-t border-[var(--card-border)] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-secondary)] font-bold">
             <p>{copyrightText}</p>

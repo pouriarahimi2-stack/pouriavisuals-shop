@@ -206,6 +206,7 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [isOtpRequestLocked, setIsOtpRequestLocked] = useState(false);
   const [captchaVerified, setCaptchaVerified] = useState(false);
+  const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [releasedInfoMsg, setReleasedInfoMsg] = useState<string | null>(null);
 
@@ -596,6 +597,10 @@ export default function CheckoutPage() {
       setErrorMsg(
         "لطفاً نوع روش ارسال (پست پیشتاز یا تیپاکس) را انتخاب نمایید."
       );
+      return;
+    }
+    if (!checkoutConsentAccepted) {
+      setErrorMsg("لطفاً قوانین سایت، سیاست حفظ حریم خصوصی، شرایط بازگشت وجه و حداقل سن قانونی را تایید نمایید.");
       return;
     }
     if (!captchaVerified) {
@@ -1167,6 +1172,30 @@ export default function CheckoutPage() {
               </span>
             </div>
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] text-[11px] text-[var(--text-secondary)] leading-relaxed cursor-pointer">
+            <input
+              type="checkbox"
+              required
+              checked={checkoutConsentAccepted}
+              onChange={(e) => setCheckoutConsentAccepted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[var(--accent-blue)] cursor-pointer shrink-0"
+            />
+            <span>
+              <Link href="/terms" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                قوانین سایت
+              </Link>
+              ،{" "}
+              <Link href="/privacy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                حریم خصوصی
+              </Link>{" "}
+              و{" "}
+              <Link href="/refund-policy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+                سیاست بازگشت وجه
+              </Link>{" "}
+              را مطالعه کرده و می‌پذیرم، و تایید می‌کنم حداقل ۱۸ سال تمام سن دارم.
+            </span>
+          </label>
 
           <SecurityCaptchaBox onVerifyChange={setCaptchaVerified} />
 

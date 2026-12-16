@@ -21,6 +21,7 @@
     "test:studios": "node scripts/test-admin-studios-e2e.mjs https://axoncore.ir"
   },
   "dependencies": {
+    "@fontsource-variable/vazirmatn": "^5.3.1",
     "@google/generative-ai": "^0.24.0",
     "@measured/puck": "^0.20.2",
     "@supabase/supabase-js": "^2.118.0",

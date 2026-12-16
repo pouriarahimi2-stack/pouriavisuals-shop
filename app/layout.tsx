@@ -3,6 +3,7 @@ import LiveStoreSyncGuard from "@/components/LiveStoreSyncGuard";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import AnalyticsScripts from "@/components/AnalyticsScripts";
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/vazirmatn";
 import "./globals.css";
 import LayoutShell from "@/components/LayoutShell";
 import MotionInit from "@/components/MotionInit";
@@ -25,22 +26,16 @@ export const viewport: Viewport = {
 };
 
 const GOOGLE_FONT_MAP: Record<string, string> = {
-  Vazirmatn:
-    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  YekanBakh:
-    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  IRANSans:
-    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  IRANSansX:
-    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  Dana: "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  Yekan: "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  Peyda: "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
-  Shabnam:
-    "https://cdn.jsdelivr.net/gh/rastikerdar/shabnam-font@v5.0.1/dist/font-face.css",
-  Samim: "https://fonts.googleapis.com/css2?family=Samim:wght@400;700&display=swap",
-  Inter:
-    "https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Vazirmatn:wght@100..900&display=swap",
+  Vazirmatn: "",
+  YekanBakh: "",
+  IRANSans: "",
+  IRANSansX: "",
+  Dana: "",
+  Yekan: "",
+  Peyda: "",
+  Shabnam: "",
+  Samim: "",
+  Inter: "",
 };
 
 async function getSiteStyles() {
@@ -168,7 +163,7 @@ export default async function RootLayout({
     "--accent-blue: " + primaryColor + ";",
     "--accent-purple: " + secondaryColor + ";",
     "--secondary-color: " + secondaryColor + ";",
-    "--font-primary: " + JSON.stringify(fontFamily) + ", Vazirmatn, sans-serif;",
+    "--font-primary: " + JSON.stringify(fontFamily) + ", 'Vazirmatn Variable', Vazirmatn, sans-serif;",
     "--border-radius-card: " + borderRadius + ";",
   ].join(" ");
 

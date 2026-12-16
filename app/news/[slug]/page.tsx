@@ -9,6 +9,7 @@ import { unpackProductRow } from "@/lib/productUnpacker";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { formatPrice } from "@/lib/formatters";
+import { fetchInternalLinkTargets, injectInternalLinks } from "@/lib/internalLinker";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -244,6 +245,9 @@ export default async function NewsDetailPage({ params }: Props) {
     ],
   };
 
+  const internalLinkTargets = await fetchInternalLinkTargets();
+  const linkedHtml = injectInternalLinks(cleanHtml, internalLinkTargets, 6);
+
   return (
     <article
       className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto font-sans select-text text-[var(--text-primary)] space-y-8"
@@ -316,7 +320,7 @@ export default async function NewsDetailPage({ params }: Props) {
       <TableOfContents contentHtml={cleanHtml} />
 
       <div
-        dangerouslySetInnerHTML={{ __html: cleanHtml }}
+        dangerouslySetInnerHTML={{ __html: linkedHtml }}
         className="blog-content p-6 sm:p-10 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-md prose dark:prose-invert max-w-none text-xs sm:text-base leading-loose space-y-4 text-justify [&_h2]:text-base [&_h2]:sm:text-xl [&_h2]:font-black [&_h2]:text-[var(--accent-blue)] [&_h2]:mt-6 [&_h2]:mb-2 [&_h3]:text-sm [&_h3]:sm:text-base [&_h3]:font-black [&_h3]:mt-4 [&_a]:text-[var(--accent-blue)] [&_a]:underline"
       />
 

@@ -6,6 +6,8 @@ import { unpackProductRow } from "@/lib/productUnpacker";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { notFound } from "next/navigation";
+import Link from "next/link";
+import { fetchRelatedArticlesForProduct } from "@/lib/internalLinker";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +130,11 @@ export default async function ProductDetailPage({ params }: Props) {
     siteRow
   );
   const product = unpackProductRow(rawProduct);
+  const relatedArticles = await fetchRelatedArticlesForProduct(
+    product.title || product.name || "",
+    product.category || "",
+    product.brand || ""
+  );
   const baseUrl = (
     sys.canonicalBaseUrl ||
     process.env.NEXT_PUBLIC_SITE_URL ||
@@ -201,6 +208,50 @@ export default async function ProductDetailPage({ params }: Props) {
         }}
       />
       <ProductDetailClient initialProduct={product} productId={id} />
+      {relatedArticles.length > 0 && (
+        <section
+          dir="rtl"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 pt-4 space-y-4 font-sans"
+        >
+          <div className="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
+            <h2 className="text-sm sm:text-base font-black text-[var(--accent-blue)]">
+              📚 راهنمای خرید و مقالات مرتبط با {product.category || product.title}
+            </h2>
+            <Link
+              href="/blog"
+              className="text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)] transition"
+            >
+              مشاهده همه مقالات ←
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {relatedArticles.map((art: any) => (
+              <Link
+                key={art.id}
+                href={`/blog/${encodeURIComponent(art.slug || art.id)}`}
+                className="p-4 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] transition flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-2">
+                  {art.image_url && (
+                    <img
+                      src={art.image_url}
+                      alt={art.title}
+                      loading="lazy"
+                      className="w-full h-32 object-cover rounded-xl border border-[var(--card-border)]"
+                    />
+                  )}
+                  <h3 className="text-xs sm:text-sm font-black leading-relaxed line-clamp-2 text-[var(--text-primary)]">
+                    {art.title}
+                  </h3>
+                </div>
+                <span className="text-[11px] font-bold text-[var(--accent-blue)]">
+                  مطالعه مقاله ←
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }

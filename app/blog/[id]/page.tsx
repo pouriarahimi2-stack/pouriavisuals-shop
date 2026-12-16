@@ -7,6 +7,7 @@ import { supabaseAdmin } from "@/lib/supabaseServer";
 import { unpackProductRow } from "@/lib/productUnpacker";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
+import { fetchInternalLinkTargets, injectInternalLinks } from "@/lib/internalLinker";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -329,6 +330,8 @@ export default async function BlogPostPage({ params }: PageProps) {
     ],
   };
 
+  const internalLinkTargets = await fetchInternalLinkTargets();
+
   return (
     <article
       className="max-w-4xl mx-auto px-4 py-6 sm:py-12 font-sans select-text text-[var(--text-primary)] space-y-6 sm:space-y-8"
@@ -420,7 +423,7 @@ export default async function BlogPostPage({ params }: PageProps) {
       <div
         className="rounded-3xl sm:rounded-[2.5rem] bg-[var(--modal-bg)] border border-[var(--card-border)] p-5 sm:p-10 shadow-sm leading-loose text-sm sm:text-base text-[var(--text-primary)] font-medium space-y-4 text-justify prose dark:prose-invert max-w-none [&_h2]:text-lg [&_h2]:sm:text-xl [&_h2]:font-black [&_h2]:text-[var(--accent-blue)] [&_h2]:mt-6 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-black [&_h3]:mt-5 [&_h3]:mb-2 [&_ul]:list-disc [&_ul]:pr-5 [&_ul]:space-y-1.5 [&_a]:text-[var(--accent-blue)] [&_a]:underline"
         dangerouslySetInnerHTML={{
-          __html: sanitizeHtml(String(post.content || ""), {
+          __html: injectInternalLinks(sanitizeHtml(String(post.content || ""), {
             allowedTags: sanitizeHtml.defaults.allowedTags.concat([
               "img",
               "h1",
@@ -443,7 +446,7 @@ export default async function BlogPostPage({ params }: PageProps) {
               "*": ["class", "style", "href", "target", "dir"],
               img: ["src", "alt", "width", "height", "loading"],
             },
-          }),
+          }), internalLinkTargets, 6),
         }}
       />
 

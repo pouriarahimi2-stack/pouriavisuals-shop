@@ -218,6 +218,15 @@ export function AdminProducts(_props: any = {}) {
   const [activeTab, setActiveTab] = useState<"basic" | "images">("basic");
   const [profitPctLocal, setProfitPctLocal] = useState<number>(25);
   const [generatingAiSeo, setGeneratingAiSeo] = useState(false);
+  const [loadingCatKeywords, setLoadingCatKeywords] = useState(false);
+  const [catKeywordData, setCatKeywordData] = useState<{
+    category: string;
+    primary_keywords: string[];
+    long_tail_keywords: string[];
+    title_template: string;
+    meta_description_template: string;
+    faq_ideas: string[];
+  } | null>(null);
   const [newSpecKey, setNewSpecKey] = useState("");
   const [newSpecVal, setNewSpecVal] = useState("");
 
@@ -268,6 +277,39 @@ export function AdminProducts(_props: any = {}) {
   const notify = (text: string, type: "success" | "error" = "success") => {
     setFeedback({ type, text });
     setTimeout(() => setFeedback(null), 4500);
+  };
+
+  const handleGenerateCategoryKeywords = async () => {
+    const cleanCat = String(editForm.category || "").trim();
+    if (!cleanCat) {
+      notify("❌ ابتدا نام دسته‌بندی را وارد یا انتخاب کنید.", "error");
+      return;
+    }
+    soundEngine.playClick();
+    setLoadingCatKeywords(true);
+    try {
+      const res = await fetch("/api/admin/ai-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate_category_keywords",
+          category: cleanCat,
+          title: editForm.title || "",
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        soundEngine.playSuccess();
+        setCatKeywordData(json.data);
+        notify(`✓ کلمات کلیدی سئو برای دسته‌بندی «${cleanCat}» تولید شد.`, "success");
+      } else {
+        notify(json.message || "خطا در دریافت کلمات کلیدی دسته‌بندی.", "error");
+      }
+    } catch {
+      notify("خطا در ارتباط با سرور هوش مصنوعی.", "error");
+    } finally {
+      setLoadingCatKeywords(false);
+    }
   };
 
   const handleAutoGenerateProductSeo = async () => {
@@ -1320,6 +1362,84 @@ export function AdminProducts(_props: any = {}) {
                         <option key={c} value={c} />
                       ))}
                     </datalist>
+                    <button
+                      type="button"
+                      disabled={loadingCatKeywords || !String(editForm.category || "").trim()}
+                      onClick={handleGenerateCategoryKeywords}
+                      className="mt-2 w-full py-2 px-3 rounded-xl bg-sky-500/15 border border-sky-500/30 hover:bg-sky-500/25 text-sky-500 font-black text-[11px] transition cursor-pointer disabled:opacity-50"
+                    >
+                      {loadingCatKeywords
+                        ? "⏳ در حال تحلیل کلمات کلیدی دسته‌بندی..."
+                        : "🔎 پیشنهاد هوشمند کلمات کلیدی و الگوی سئو این دسته‌بندی (AI)"}
+                    </button>
+                    {catKeywordData && (
+                      <div className="mt-2 p-3 rounded-2xl bg-[var(--input-bg)] border border-sky-500/30 space-y-2 text-[11px]">
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-sky-500">
+                            🎯 کلمات کلیدی پیشنهادی «{catKeywordData.category}»
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCatKeywordData(null)}
+                            className="text-[10px] text-slate-400 hover:text-rose-500 cursor-pointer"
+                          >
+                            بستن ✕
+                          </button>
+                        </div>
+                        {catKeywordData.primary_keywords.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {catKeywordData.primary_keywords.map((kw, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                title="کلیک برای افزودن به عنوان متای سئو"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(kw);
+                                  setEditForm((prev) => ({
+                                    ...prev,
+                                    meta_title: prev.meta_title
+                                      ? prev.meta_title.includes(kw)
+                                        ? prev.meta_title
+                                        : `${prev.meta_title} | ${kw}`
+                                      : kw,
+                                  }));
+                                  notify(`کلمه «${kw}» کپی و به متا تایتل اضافه شد.`, "success");
+                                }}
+                                className="px-2 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-600 dark:text-sky-300 font-bold hover:bg-sky-500 hover:text-white transition cursor-pointer"
+                              >
+                                + {kw}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {catKeywordData.long_tail_keywords.length > 0 && (
+                          <div className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                            <strong className="text-[var(--text-primary)]">عبارات جستجوی خریداران:</strong>{" "}
+                            {catKeywordData.long_tail_keywords.join(" • ")}
+                          </div>
+                        )}
+                        {catKeywordData.title_template && (
+                          <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                            الگوی عنوان: {catKeywordData.title_template}
+                          </div>
+                        )}
+                        {catKeywordData.meta_description_template && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditForm((prev) => ({
+                                ...prev,
+                                meta_description: catKeywordData.meta_description_template,
+                              }));
+                              notify("الگوی متا دسکریپشن در فیلد سئو قرار گرفت.", "success");
+                            }}
+                            className="text-[10px] underline text-[var(--accent-blue)] font-bold cursor-pointer"
+                          >
+                            اعمال نمونه متا دسکریپشن در فیلد سئو ←
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="block font-bold mb-1.5 text-[var(--text-secondary)]">

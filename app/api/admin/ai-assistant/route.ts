@@ -175,6 +175,63 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (body.action === "generate_category_keywords") {
+      const categoryName = String(body.category || "").trim();
+      const productHint = String(body.title || "").trim();
+      if (!categoryName) {
+        return NextResponse.json(
+          { success: false, message: "لطفاً ابتدا نام دسته‌بندی را وارد کنید." },
+          { status: 400 }
+        );
+      }
+
+      const catSystem = `شما استراتژیست ارشد سئو فروشگاه اینترنتی در بازار ایران هستید. فقط و فقط یک آبجکت JSON معتبر بدون توضیح اضافه برگردانید با ساختار دقیق زیر:
+{
+  "primary_keywords": ["۶ تا ۸ کلمه کلیدی اصلی و پرجستجوی فارسی/انگلیسی با قصد خرید برای این دسته‌بندی"],
+  "long_tail_keywords": ["۵ تا ۷ عبارت جستجوی طولانی (Long-Tail) که کاربران ایرانی در گوگل سرچ می‌کنند"],
+  "title_template": "الگوی استاندارد نوشتن عنوان سئوشده محصولات این دسته‌بندی (مثال: خرید [برند] [مدل] + ویژگی کلیدی)",
+  "meta_description_template": "نمونه متا دسکریپشن استاندارد حداکثر ۱۵۵ کاراکتر برای محصولات این دسته‌بندی",
+  "faq_ideas": ["۳ سوال پرتکرار خریداران در این دسته‌بندی"]
+}`;
+
+      const catPrompt = `تحقیق کلمات کلیدی و ساختار سئو برای دسته‌بندی فروشگاهی زیر:
+- نام دسته‌بندی: ${categoryName}
+${productHint ? "- نمونه نام کالا در این دسته: " + productHint : ""}`;
+
+      const rawReply = await callGemini(apiKey, catPrompt, catSystem, 1536, 0.45);
+      if (!rawReply) {
+        return NextResponse.json(
+          { success: false, message: "خطا در ارتباط با Gemini API. کلید API را بررسی کنید." },
+          { status: 500 }
+        );
+      }
+
+      const parsed = extractJsonObject(rawReply);
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json(
+          { success: false, message: "خروجی هوش مصنوعی قابل پردازش نبود؛ مجدداً تلاش کنید." },
+          { status: 500 }
+        );
+      }
+
+      const toStrArr = (v: any) =>
+        Array.isArray(v)
+          ? v.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 10)
+          : [];
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          category: categoryName,
+          primary_keywords: toStrArr(parsed.primary_keywords),
+          long_tail_keywords: toStrArr(parsed.long_tail_keywords),
+          title_template: String(parsed.title_template || "").trim(),
+          meta_description_template: String(parsed.meta_description_template || "").trim(),
+          faq_ideas: toStrArr(parsed.faq_ideas),
+        },
+      });
+    }
+
     const prompt = String(body.prompt || body.message || "").trim();
     if (!prompt) {
       return NextResponse.json({ success: false, message: "پرامپت خالی است." }, { status: 400 });

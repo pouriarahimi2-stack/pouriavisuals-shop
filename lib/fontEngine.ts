@@ -15,8 +15,7 @@ export interface CustomFontItem {
 }
 
 export const PRESET_FONT_STYLESHEETS: Record<string, string> = {
-  Vazirmatn:
-    "https://fonts.googleapis.com/css2?family=Vazirmatn:wght@100..900&display=swap",
+  Vazirmatn: "",
   YekanBakh:
     "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css",
   IRANSansX:

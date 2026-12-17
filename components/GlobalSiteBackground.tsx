@@ -237,22 +237,6 @@ export default function GlobalSiteBackground() {
     const markLeafNodesSafely = () => {
       if (window.location.pathname.startsWith("/admin")) return;
 
-      const isMobile = window.innerWidth < 768;
-      document.querySelectorAll("header span, header a, header h1").forEach((node) => {
-        const el = node as HTMLElement;
-        if (el.children.length > 0) return;
-        const orig = el.getAttribute("data-axon-orig-brand") || el.textContent || "";
-        if (orig.includes("|") && (orig.includes("آکسون") || orig.toLowerCase().includes("axon"))) {
-          if (!el.getAttribute("data-axon-orig-brand")) {
-            el.setAttribute("data-axon-orig-brand", orig);
-          }
-          el.textContent =
-            config.fixMobileHeaderBrand !== false && isMobile
-              ? orig.split("|")[0].trim()
-              : orig;
-        }
-      });
-
       document.querySelectorAll("button").forEach((btn) => {
         const txt = (btn.textContent || "").trim();
         if (txt.includes("گفتگوی زنده با پشتیبانی") || txt.includes("LIVE SUPPORT")) {
@@ -287,9 +271,13 @@ export default function GlobalSiteBackground() {
       });
     };
 
-    markLeafNodesSafely();
-    const t1 = setTimeout(markLeafNodesSafely, 400);
-    const t2 = setTimeout(markLeafNodesSafely, 1500);
+    root.setAttribute(
+      "data-axon-fix-mobile-brand",
+      config.fixMobileHeaderBrand !== false ? "true" : "false"
+    );
+    if (!hydrated) return;
+    const t1 = setTimeout(markLeafNodesSafely, 500);
+    const t2 = setTimeout(markLeafNodesSafely, 1600);
     window.addEventListener("resize", markLeafNodesSafely);
 
     return () => {
@@ -297,7 +285,7 @@ export default function GlobalSiteBackground() {
       clearTimeout(t2);
       window.removeEventListener("resize", markLeafNodesSafely);
     };
-  }, [pathname, isActiveHere, isAdminRoute, config.fixMobileHeaderBrand]);
+  }, [pathname, hydrated, isActiveHere, isAdminRoute, config.fixMobileHeaderBrand]);
 
   const fScale = Math.max(60, Math.min(100, Number(config.footerScale ?? 80))) / 100;
   const bgPadY = Math.max(4, Math.min(80, Number(config.footerBgPaddingY ?? 16)));
@@ -452,6 +440,9 @@ export default function GlobalSiteBackground() {
           }
 
           @media (max-width: 767px) {
+            html[data-axon-fix-mobile-brand="true"] .axon-brand-secondary {
+              display: none !important;
+            }
             header > div {
               padding-left: 0.65rem !important;
               padding-right: 0.65rem !important;

@@ -683,7 +683,14 @@ export default function Header() {
                 />
                 {brandName ? (
                   <span className="font-black whitespace-nowrap">
-                    {brandName}
+                    {brandName.includes("|") ? (
+                <>
+                  <span>{brandName.split("|")[0].trim()}</span>
+                  <span className="axon-brand-secondary">{` | ${brandName.split("|").slice(1).join("|").trim()}`}</span>
+                </>
+              ) : (
+                brandName
+              )}
                   </span>
                 ) : null}
               </Link>

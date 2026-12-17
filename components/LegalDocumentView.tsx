@@ -1,7 +1,7 @@
 // File Path: components/LegalDocumentView.tsx
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useSiteInfo } from "@/context/SiteInfoContext";
 import { soundEngine } from "@/lib/soundEngine";
@@ -66,7 +66,10 @@ export default function LegalDocumentView({
   docType: LegalDocType;
   initialSettings?: Record<string, any>;
 }) {
-  const { siteInfo } = useSiteInfo();
+  const { siteInfo: rawSiteInfo } = useSiteInfo();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const siteInfo = mounted ? rawSiteInfo : null;
   const layoutCfg = siteInfo?.homepage_layout_config || {};
   const sys = {
     ...(initialSettings || {}),

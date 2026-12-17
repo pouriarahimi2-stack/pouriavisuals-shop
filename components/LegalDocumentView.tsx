@@ -141,7 +141,7 @@ export default function LegalDocumentView({
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] text-[11px] font-black">
               <span>{meta.icon}</span>
-              <span>سند رسمی {storeName}</span>
+              <span>{`سند رسمی ${storeName}`}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black leading-snug">
               {meta.title}
@@ -211,12 +211,12 @@ export default function LegalDocumentView({
             اطلاعات هویتی و پاسخگویی واحد صنفی:
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-1 font-bold">
-            <span>نام فروشگاه: {storeName}</span>
-            {legalEntity && <span>صاحب امتیاز / شخص حقوقی: {legalEntity}</span>}
-            {regId && <span>شناسه ثبت / صنفی: {regId}</span>}
+            <span>{`نام فروشگاه: ${storeName}`}</span>
+            {legalEntity && <span>{`صاحب امتیاز / شخص حقوقی: ${legalEntity}`}</span>}
+            {regId && <span>{`شناسه ثبت / صنفی: ${regId}`}</span>}
             {phone && (
               <span>
-                تلفن پشتیبانی:{" "}
+                {`تلفن پشتیبانی: `}
                 <a href={"tel:" + phone} dir="ltr" className="font-mono underline">
                   {phone}
                 </a>
@@ -224,7 +224,7 @@ export default function LegalDocumentView({
             )}
             {email && (
               <span>
-                ایمیل:{" "}
+                {`ایمیل: `}
                 <a href={"mailto:" + email} dir="ltr" className="font-mono underline">
                   {email}
                 </a>
@@ -233,8 +233,7 @@ export default function LegalDocumentView({
           </div>
           {address && (
             <div className="font-bold">
-              نشانی: {address}
-              {postalCode ? ` (کد پستی: ${postalCode})` : ""}
+              {`نشانی: ${address}${postalCode ? ` (کد پستی: ${postalCode})` : ""}`}
             </div>
           )}
         </footer>

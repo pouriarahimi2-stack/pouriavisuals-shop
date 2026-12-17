@@ -7,7 +7,8 @@ import { normalizeSystemSettings } from "@/lib/systemSettings";
 import DynamicHomeSections from "@/components/DynamicHomeSections";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+
 
 export async function generateMetadata(): Promise<Metadata> {
   const siteRow = await getMasterSiteInfoRow();

@@ -5,7 +5,8 @@ import LegalDocumentView from "@/components/LegalDocumentView";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+
 
 export const metadata: Metadata = {
   title: "قوانین و مقررات استفاده از سایت | Terms of Service",

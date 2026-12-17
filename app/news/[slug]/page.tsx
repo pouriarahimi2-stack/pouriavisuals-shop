@@ -11,8 +11,8 @@ import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { formatPrice } from "@/lib/formatters";
 import { fetchInternalLinkTargets, injectInternalLinks } from "@/lib/internalLinker";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 60;
+
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

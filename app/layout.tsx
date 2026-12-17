@@ -14,8 +14,8 @@ import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import RealtimeGlobalListener from "@/components/RealtimeGlobalListener";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 60;
+
 
 export const viewport: Viewport = {
   width: "device-width",

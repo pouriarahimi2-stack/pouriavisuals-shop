@@ -1,4 +1,5 @@
 // File Path: app/api/admin/banners/route.ts
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { requireAdmin } from "@/lib/authSecurityHelper";
@@ -88,7 +89,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function _orig_POST(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.res;
   try {
@@ -187,15 +188,15 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PUT(req: NextRequest) {
+async function _orig_PUT(req: NextRequest) {
   return POST(req);
 }
 
-export async function PATCH(req: NextRequest) {
+async function _orig_PATCH(req: NextRequest) {
   return POST(req);
 }
 
-export async function DELETE(req: NextRequest) {
+async function _orig_DELETE(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.res;
   try {
@@ -226,4 +227,36 @@ export async function DELETE(req: NextRequest) {
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
+}
+
+export async function POST(...args: Parameters<typeof _orig_POST>) {
+  const res = await _orig_POST(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("banners");
+  }
+  return res;
+}
+
+export async function PUT(...args: Parameters<typeof _orig_PUT>) {
+  const res = await _orig_PUT(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("banners");
+  }
+  return res;
+}
+
+export async function PATCH(...args: Parameters<typeof _orig_PATCH>) {
+  const res = await _orig_PATCH(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("banners");
+  }
+  return res;
+}
+
+export async function DELETE(...args: Parameters<typeof _orig_DELETE>) {
+  const res = await _orig_DELETE(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("banners");
+  }
+  return res;
 }

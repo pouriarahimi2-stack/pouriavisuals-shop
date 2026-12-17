@@ -10,8 +10,8 @@ import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { fetchInternalLinkTargets, injectInternalLinks } from "@/lib/internalLinker";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 120;
+
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

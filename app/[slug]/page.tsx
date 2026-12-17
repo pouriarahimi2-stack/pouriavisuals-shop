@@ -7,7 +7,8 @@ import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
+
 
 interface SlugPageProps {
   params: Promise<{ slug: string }>;

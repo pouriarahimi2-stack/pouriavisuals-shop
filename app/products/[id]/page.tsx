@@ -9,7 +9,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { fetchRelatedArticlesForProduct } from "@/lib/internalLinker";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
+
 
 interface Props {
   params: Promise<{ id: string }>;

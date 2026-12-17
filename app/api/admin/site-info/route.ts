@@ -1,4 +1,5 @@
 // File Path: app/api/site-info/route.ts
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/authSecurityHelper";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
@@ -161,7 +162,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function _orig_POST(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.res;
 
@@ -275,9 +276,33 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PUT(req: NextRequest) {
+async function _orig_PUT(req: NextRequest) {
   return POST(req);
 }
-export async function PATCH(req: NextRequest) {
+async function _orig_PATCH(req: NextRequest) {
   return POST(req);
+}
+
+export async function POST(...args: Parameters<typeof _orig_POST>) {
+  const res = await _orig_POST(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("all");
+  }
+  return res;
+}
+
+export async function PUT(...args: Parameters<typeof _orig_PUT>) {
+  const res = await _orig_PUT(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("all");
+  }
+  return res;
+}
+
+export async function PATCH(...args: Parameters<typeof _orig_PATCH>) {
+  const res = await _orig_PATCH(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("all");
+  }
+  return res;
 }

@@ -6,8 +6,8 @@ import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import type { Metadata } from "next";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 120;
+
 
 export async function generateMetadata(): Promise<Metadata> {
   const siteRow = await getMasterSiteInfoRow();

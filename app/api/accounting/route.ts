@@ -1,4 +1,5 @@
 // File Path: app/api/accounting/route.ts
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -166,7 +167,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function _orig_POST(req: NextRequest) {
   try {
     const session = await verifyAdminSession(req);
     if (!session) {
@@ -280,7 +281,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PUT(req: NextRequest) {
+async function _orig_PUT(req: NextRequest) {
   try {
     const session = await verifyAdminSession(req);
     if (!session) {
@@ -451,7 +452,7 @@ export async function PUT(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _orig_DELETE(req: NextRequest) {
   try {
     const session = await verifyAdminSession(req);
     if (!session) {
@@ -500,4 +501,28 @@ export async function DELETE(req: NextRequest) {
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
   }
+}
+
+export async function POST(...args: Parameters<typeof _orig_POST>) {
+  const res = await _orig_POST(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("products");
+  }
+  return res;
+}
+
+export async function PUT(...args: Parameters<typeof _orig_PUT>) {
+  const res = await _orig_PUT(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("products");
+  }
+  return res;
+}
+
+export async function DELETE(...args: Parameters<typeof _orig_DELETE>) {
+  const res = await _orig_DELETE(...args);
+  if (res && res.status >= 200 && res.status < 300) {
+    revalidateStorefront("products");
+  }
+  return res;
 }

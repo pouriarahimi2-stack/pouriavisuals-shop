@@ -132,24 +132,20 @@ export default function AnimatedLogo({
 
   const sharedStyle: React.CSSProperties = {
     width: finalWidth + "px",
-    maxWidth: "100%",
     height: finalHeight + "px",
     borderRadius,
     objectFit,
     display: "block",
-    backgroundColor: "transparent",
   };
 
   if (isSvgAsset(resolvedSrc)) {
     return (
       <span
-        className={"inline-flex items-center justify-center shrink-0 select-none overflow-hidden bg-transparent " + className}
+        className={"inline-flex items-center justify-center shrink-0 select-none overflow-hidden " + className}
         style={{
           width: finalWidth + "px",
-          maxWidth: "100%",
           height: finalHeight + "px",
           borderRadius,
-          backgroundColor: "transparent",
         }}
       >
         <object
@@ -159,12 +155,7 @@ export default function AnimatedLogo({
           aria-label={altText}
           onError={() => setFailed(true)}
           style={{
-            width: "100%",
-            height: "100%",
-            borderRadius,
-            objectFit,
-            display: "block",
-            backgroundColor: "transparent",
+            ...sharedStyle,
             pointerEvents: "none",
           }}
         >

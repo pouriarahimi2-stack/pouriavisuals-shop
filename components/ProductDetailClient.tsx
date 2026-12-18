@@ -426,20 +426,16 @@ export default function ProductDetailClient({
               )}
             </div>
 
-            {/* کارت خرید مستقیم در موبایل و تبلت (مرجع فعال‌سازی نوار چسبان هنگام اسکرول) */}
+            {/* کارت خرید یکپارچه (موبایل بالای توضیحات، دسکتاپ پایین ستون — بدون تکرار دکمه در DOM) */}
             <div
               ref={inlineBuyRef}
-              className="lg:hidden mt-6 p-4 rounded-2xl space-y-3.5"
-              style={{
-                background: "var(--input-bg)",
-                border: "1px solid var(--glass-border)",
-              }}
+              className="order-1 lg:order-3 mt-6 lg:mt-auto p-4 lg:p-0 lg:pt-8 rounded-2xl lg:rounded-none border lg:border-0 lg:border-t border-[var(--glass-border)] bg-[var(--input-bg)] lg:bg-transparent flex flex-col gap-3.5 lg:gap-4"
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 lg:gap-4">
                 <div className="flex flex-col min-w-0">
                   {hasDiscount && (
                     <span
-                      className="text-xs font-bold line-through"
+                      className="text-xs lg:text-sm font-bold line-through"
                       style={{ color: "var(--text-secondary)" }}
                       suppressHydrationWarning
                     >
@@ -447,13 +443,13 @@ export default function ProductDetailClient({
                     </span>
                   )}
                   <span
-                    className="text-2xl font-black truncate"
+                    className="text-2xl lg:text-3xl font-black truncate"
                     style={{ color: "var(--accent-blue)" }}
                     suppressHydrationWarning
                   >
                     {`${currentPrice.toLocaleString("fa-IR")} `}
                     <span
-                      className="text-xs font-bold"
+                      className="text-xs lg:text-sm font-bold"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       تومان
@@ -461,93 +457,22 @@ export default function ProductDetailClient({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => toggleCompareProduct(comparablePayload)}
                     className={
-                      "px-3 py-2 rounded-xl text-xs font-black border transition cursor-pointer flex items-center gap-1.5 " +
+                      "px-3 py-2 lg:px-4 lg:py-2.5 rounded-xl lg:rounded-2xl text-xs font-black border transition cursor-pointer flex items-center gap-1.5 " +
                       (compared
-                        ? "bg-[var(--accent-blue)] text-white border-[var(--accent-blue)]"
-                        : "bg-[var(--glass-bg)] border-[var(--card-border)] text-[var(--text-primary)]")
+                        ? "bg-[var(--accent-blue)] text-white lg:bg-[var(--accent-blue)]/15 lg:text-[var(--accent-blue)] border-[var(--accent-blue)]"
+                        : "bg-[var(--glass-bg)] lg:bg-[var(--input-bg)] border-[var(--card-border)] hover:border-[var(--accent-blue)] text-[var(--text-primary)]")
                     }
                   >
                     <span>⚖️</span>
-                    <span>{compared ? "در مقایسه" : "مقایسه"}</span>
-                  </button>
-                  {compared && (
-                    <button
-                      type="button"
-                      onClick={openCompareModal}
-                      className="px-3 py-2 rounded-xl bg-[var(--accent-blue)]/15 text-[var(--accent-blue)] border border-[var(--accent-blue)]/30 text-xs font-black cursor-pointer"
-                    >
-                      جدول ←
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <AddToCartButton product={product} showCounter={false} />
-            </div>
-
-            {rawDesc && (
-              <div
-                className="mt-6 pt-6"
-                style={{ borderTop: "1px solid var(--glass-border)" }}
-              >
-                <p
-                  className="text-sm leading-loose whitespace-pre-wrap"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {rawDesc}
-                </p>
-              </div>
-            )}
-
-            {/* قیمت + دکمه خرید + دکمه مقایسه فنی — دسکتاپ */}
-            <div
-              className="mt-auto hidden lg:flex flex-col gap-4 pt-8"
-              style={{ borderTop: "1px solid var(--glass-border)" }}
-            >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col">
-                  {hasDiscount && (
-                    <span
-                      className="text-sm font-bold line-through"
-                      style={{ color: "var(--text-secondary)" }}
-                      suppressHydrationWarning
-                    >
-                      {`${oldPrice.toLocaleString("fa-IR")} تومان`}
+                    <span className="lg:hidden">
+                      {compared ? "در مقایسه" : "مقایسه"}
                     </span>
-                  )}
-                  <span
-                    className="text-3xl font-black"
-                    style={{ color: "var(--accent-blue)" }}
-                    suppressHydrationWarning
-                  >
-                    {`${currentPrice.toLocaleString("fa-IR")} `}
-                    <span
-                      className="text-sm font-bold"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      تومان
-                    </span>
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleCompareProduct(comparablePayload)}
-                    className={
-                      "px-4 py-2.5 rounded-2xl text-xs font-black border transition cursor-pointer flex items-center gap-1.5 " +
-                      (compared
-                        ? "bg-[var(--accent-blue)]/15 border-[var(--accent-blue)] text-[var(--accent-blue)]"
-                        : "bg-[var(--input-bg)] border-[var(--card-border)] hover:border-[var(--accent-blue)] text-[var(--text-primary)]")
-                    }
-                  >
-                    <span>⚖️</span>
-                    <span>
+                    <span className="hidden lg:inline">
                       {compared
                         ? "✓ افزوده شد به لیست مقایسه"
                         : "افزودن به مقایسه فنی"}
@@ -558,9 +483,10 @@ export default function ProductDetailClient({
                     <button
                       type="button"
                       onClick={openCompareModal}
-                      className="px-3.5 py-2.5 rounded-2xl bg-[var(--accent-blue)] text-white text-xs font-black cursor-pointer hover:opacity-90 transition"
+                      className="px-3 py-2 lg:px-3.5 lg:py-2.5 rounded-xl lg:rounded-2xl bg-[var(--accent-blue)] text-white text-xs font-black cursor-pointer hover:opacity-90 transition"
                     >
-                      جدول مقایسه ←
+                      <span className="lg:hidden">جدول ←</span>
+                      <span className="hidden lg:inline">جدول مقایسه ←</span>
                     </button>
                   )}
                 </div>
@@ -568,6 +494,20 @@ export default function ProductDetailClient({
 
               <AddToCartButton product={product} showCounter={false} />
             </div>
+
+            {rawDesc && (
+              <div
+                className="order-2 lg:order-1 mt-6 pt-6"
+                style={{ borderTop: "1px solid var(--glass-border)" }}
+              >
+                <p
+                  className="text-sm leading-loose whitespace-pre-wrap"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {rawDesc}
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

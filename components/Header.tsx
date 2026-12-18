@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
 import { useSiteInfo } from "@/context/SiteInfoContext";
 import { soundEngine } from "@/lib/soundEngine";
@@ -33,10 +33,16 @@ interface SearchCatalogProduct {
   id: string;
   title: string;
   category: string;
+  brand?: string;
   price: number;
   discount_price?: number | null;
   image: string;
   stock: number;
+}
+
+interface DynamicCategoryItem {
+  name: string;
+  count?: number;
 }
 
 interface SearchBlogPost {
@@ -48,6 +54,7 @@ interface SearchBlogPost {
 
 export default function Header() {
   const pathname = usePathname() || "/";
+  const router = useRouter();
   const { openCart, totalItems } = useCart();
   const { siteInfo, refresh: refreshSiteInfo } = useSiteInfo();
 
@@ -88,77 +95,238 @@ export default function Header() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searchProducts, setSearchProducts] = useState<SearchCatalogProduct[]>(
     []
   );
   const [searchPosts, setSearchPosts] = useState<SearchBlogPost[]>([]);
+  const [dynamicCategories, setDynamicCategories] = useState<
+    DynamicCategoryItem[]
+  >([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [activeResultIdx, setActiveResultIdx] = useState(-1);
+  const [activeMegaMenuId, setActiveMegaMenuId] = useState<string | null>(null);
+  const [expandedMobileMenuId, setExpandedMobileMenuId] = useState<
+    string | null
+  >(null);
   const [searchIndexLoaded, setSearchIndexLoaded] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
+
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const megaMenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
-  const loadSearchIndex = useCallback(async () => {
-    if (searchIndexLoaded || searchLoading) return;
-    setSearchLoading(true);
-    try {
-      const [prodRes, blogRes] = await Promise.allSettled([
-        fetch("/api/products?t=" + Date.now(), { cache: "no-store" }),
-        fetch("/api/blogs?published=true&t=" + Date.now(), { cache: "no-store" }),
-      ]);
-
-      if (prodRes.status === "fulfilled" && prodRes.value.ok) {
-        const pJson = await prodRes.value.json();
-        const rawList = Array.isArray(pJson.data)
-          ? pJson.data
-          : Array.isArray(pJson.products)
-          ? pJson.products
-          : [];
-        setSearchProducts(
-          rawList.map((p: any) => ({
-            id: String(p.id),
-            title: String(p.title || p.name || "کالای دیجیتال"),
-            category: String(p.category || "کالای دیجیتال"),
-            price: Number(p.price || 0),
-            discount_price:
-              p.discount_price && Number(p.discount_price) > 0
-                ? Number(p.discount_price)
-                : null,
-            image: resolveSafeUrl(p.image || p.image_url) || "/placeholder.png",
-            stock:
-              p.stock !== undefined && p.stock !== null ? Number(p.stock) : 10,
-          }))
-        );
-      }
-
-      if (blogRes.status === "fulfilled" && blogRes.value.ok) {
-        const bJson = await blogRes.value.json();
-        const rawPosts = Array.isArray(bJson.posts)
-          ? bJson.posts
-          : Array.isArray(bJson.data)
-          ? bJson.data
-          : [];
-        setSearchPosts(
-          rawPosts.map((b: any) => ({
-            id: String(b.id),
-            title: String(b.title || "مقاله تخصصی"),
-            slug: String(b.slug || b.id),
-            category: String(b.category || "مجله تخصصی"),
-          }))
-        );
-      }
-      setSearchIndexLoaded(true);
-    } catch {
-    } finally {
-      setSearchLoading(false);
+  const cancelMegaMenuClose = useCallback(() => {
+    if (megaMenuCloseTimerRef.current) {
+      clearTimeout(megaMenuCloseTimerRef.current);
+      megaMenuCloseTimerRef.current = null;
     }
-  }, [searchIndexLoaded, searchLoading]);
+  }, []);
+
+  const scheduleMegaMenuClose = useCallback(() => {
+    cancelMegaMenuClose();
+    megaMenuCloseTimerRef.current = setTimeout(() => {
+      setActiveMegaMenuId(null);
+    }, 180);
+  }, [cancelMegaMenuClose]);
+
+  useEffect(() => {
+    return () => cancelMegaMenuClose();
+  }, [cancelMegaMenuClose]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    setActiveResultIdx(-1);
+  }, [debouncedQuery, searchOpen]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("axon_recent_searches") || "[]"
+      );
+      if (Array.isArray(saved)) {
+        setRecentSearches(
+          saved
+            .map((x) => String(x || "").trim())
+            .filter(Boolean)
+            .slice(0, 5)
+        );
+      }
+    } catch {}
+  }, []);
+
+  const saveRecentSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((t) => t !== clean)].slice(0, 5);
+      try {
+        localStorage.setItem("axon_recent_searches", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem("axon_recent_searches");
+    } catch {}
+  }, []);
+
+  const loadDynamicCategories = useCallback(async () => {
+    try {
+      const res = await fetch("/api/categories?t=" + Date.now(), {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const rawCats = Array.isArray(json.categories)
+        ? json.categories
+        : Array.isArray(json.data)
+        ? json.data
+        : Array.isArray(json)
+        ? json
+        : [];
+      const parsed: DynamicCategoryItem[] = rawCats
+        .map((c: any) => {
+          if (typeof c === "string") return { name: c.trim() };
+          return {
+            name: String(c?.name || c?.title || c?.category || "").trim(),
+            count:
+              c?.count !== undefined
+                ? Number(c.count)
+                : c?.product_count !== undefined
+                ? Number(c.product_count)
+                : undefined,
+          };
+        })
+        .filter((c: DynamicCategoryItem) => Boolean(c.name));
+      if (parsed.length > 0) {
+        setDynamicCategories(parsed);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadDynamicCategories();
+  }, [loadDynamicCategories]);
+
+  const loadSearchIndex = useCallback(
+    async (force = false) => {
+      if (!force && (searchIndexLoaded || searchLoading)) return;
+      setSearchLoading(true);
+      try {
+        const [prodRes, blogRes] = await Promise.allSettled([
+          fetch("/api/products?t=" + Date.now(), { cache: "no-store" }),
+          fetch("/api/blogs?published=true&t=" + Date.now(), {
+            cache: "no-store",
+          }),
+        ]);
+
+        if (prodRes.status === "fulfilled" && prodRes.value.ok) {
+          const pJson = await prodRes.value.json();
+          const rawList = Array.isArray(pJson.data)
+            ? pJson.data
+            : Array.isArray(pJson.products)
+            ? pJson.products
+            : [];
+          const mapped: SearchCatalogProduct[] = rawList.map((p: any) => {
+            const firstImg =
+              (Array.isArray(p.images) && p.images[0]) ||
+              p.image ||
+              p.image_url ||
+              "";
+            return {
+              id: String(p.id),
+              title: String(p.title || p.name || "کالای دیجیتال"),
+              category: String(p.category || "کالای دیجیتال"),
+              brand: String(p.brand || p.specs_jsonb?.brand || "").trim(),
+              price: Number(p.price || 0),
+              discount_price:
+                p.discount_price && Number(p.discount_price) > 0
+                  ? Number(p.discount_price)
+                  : null,
+              image: resolveSafeUrl(firstImg) || "/placeholder.png",
+              stock:
+                p.stock !== undefined && p.stock !== null
+                  ? Number(p.stock)
+                  : 10,
+            };
+          });
+          setSearchProducts(mapped);
+
+          // تکمیل دسته‌بندی‌های پویا همراه با شمارش واقعی کالاها
+          const countMap = new Map<string, number>();
+          mapped.forEach((item) => {
+            const cat = item.category.trim();
+            if (!cat) return;
+            countMap.set(cat, (countMap.get(cat) || 0) + 1);
+          });
+          if (countMap.size > 0) {
+            setDynamicCategories((prev) => {
+              const merged = new Map<string, DynamicCategoryItem>();
+              prev.forEach((c) => merged.set(c.name, c));
+              countMap.forEach((count, name) => {
+                merged.set(name, { name, count });
+              });
+              return Array.from(merged.values());
+            });
+          }
+        }
+
+        if (blogRes.status === "fulfilled" && blogRes.value.ok) {
+          const bJson = await blogRes.value.json();
+          const rawPosts = Array.isArray(bJson.posts)
+            ? bJson.posts
+            : Array.isArray(bJson.data)
+            ? bJson.data
+            : [];
+          setSearchPosts(
+            rawPosts.map((b: any) => ({
+              id: String(b.id),
+              title: String(b.title || "مقاله تخصصی"),
+              slug: String(b.slug || b.id),
+              category: String(b.category || "مجله تخصصی"),
+            }))
+          );
+        }
+        setSearchIndexLoaded(true);
+      } catch {
+      } finally {
+        setSearchLoading(false);
+      }
+    },
+    [searchIndexLoaded, searchLoading]
+  );
+
+  useEffect(() => {
+    const onProductsUpdated = () => {
+      setSearchIndexLoaded(false);
+      loadDynamicCategories();
+    };
+    window.addEventListener("products_updated", onProductsUpdated);
+    return () =>
+      window.removeEventListener("products_updated", onProductsUpdated);
+  }, [loadDynamicCategories]);
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
+    const quickCategories = dynamicCategories.slice(0, 8).map((c) => c.name);
+
     if (q.length < 2) {
       return {
-        products: searchProducts.slice(0, 4),
-        categories: [] as string[],
+        products: searchProducts.slice(0, 6),
+        categories: quickCategories,
         posts: [] as SearchBlogPost[],
         isSuggested: true,
       };
@@ -168,11 +336,15 @@ export default function Header() {
       .filter(
         (p) =>
           p.title.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q)
+          p.category.toLowerCase().includes(q) ||
+          (p.brand ? p.brand.toLowerCase().includes(q) : false)
       )
-      .slice(0, 6);
+      .slice(0, 8);
 
     const catSet = new Set<string>();
+    dynamicCategories.forEach((c) => {
+      if (c.name.toLowerCase().includes(q)) catSet.add(c.name);
+    });
     searchProducts.forEach((p) => {
       if (p.category.toLowerCase().includes(q)) {
         catSet.add(p.category);
@@ -189,11 +361,52 @@ export default function Header() {
 
     return {
       products: matchedProducts,
-      categories: Array.from(catSet).slice(0, 4),
+      categories: Array.from(catSet).slice(0, 5),
       posts: matchedPosts,
       isSuggested: false,
     };
-  }, [searchQuery, searchProducts, searchPosts]);
+  }, [debouncedQuery, searchProducts, searchPosts, dynamicCategories]);
+
+  const navigableSearchTargets = useMemo(() => {
+    const list: Array<{ href: string; label: string }> = [];
+    searchResults.products.forEach((p) =>
+      list.push({ href: `/products/${p.id}`, label: p.title })
+    );
+    searchResults.posts.forEach((b) =>
+      list.push({
+        href: `/blog/${encodeURIComponent(b.slug)}`,
+        label: b.title,
+      })
+    );
+    return list;
+  }, [searchResults.products, searchResults.posts]);
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (navigableSearchTargets.length === 0) return;
+      setActiveResultIdx((prev) => (prev + 1) % navigableSearchTargets.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (navigableSearchTargets.length === 0) return;
+      setActiveResultIdx((prev) =>
+        prev <= 0 ? navigableSearchTargets.length - 1 : prev - 1
+      );
+    } else if (e.key === "Enter") {
+      if (
+        activeResultIdx >= 0 &&
+        activeResultIdx < navigableSearchTargets.length
+      ) {
+        e.preventDefault();
+        const target = navigableSearchTargets[activeResultIdx];
+        saveRecentSearch(searchQuery || target.label);
+        setSearchOpen(false);
+        router.push(target.href);
+      } else if (searchQuery.trim().length >= 2) {
+        saveRecentSearch(searchQuery);
+      }
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -202,11 +415,27 @@ export default function Header() {
         !searchContainerRef.current.contains(e.target as Node)
       ) {
         setSearchOpen(false);
+        setActiveMegaMenuId(null);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSearchOpen(false);
+        setActiveMegaMenuId(null);
+        setMobileMenuOpen(false);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+        setActiveMegaMenuId(null);
+        setSearchOpen(true);
+        loadSearchIndex();
+        setTimeout(() => {
+          if (window.innerWidth >= 768) {
+            searchInputRef.current?.focus();
+          } else {
+            mobileSearchInputRef.current?.focus();
+          }
+        }, 40);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -215,7 +444,7 @@ export default function Header() {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [loadSearchIndex]);
 
   const rawHeaderLogo =
     sysSettings.logo_url !== undefined &&
@@ -477,6 +706,7 @@ export default function Header() {
   useEffect(() => {
     setMobileMenuOpen(false);
     setSearchOpen(false);
+    setActiveMegaMenuId(null);
   }, [pathname]);
 
   const toggleTheme = () => {
@@ -550,6 +780,23 @@ export default function Header() {
     Boolean(activeDeviceOffer?.enabled) &&
     Boolean(activeDeviceOffer?.text) &&
     !offerDismissed;
+
+  const activeMegaItem = useMemo(() => {
+    if (!activeMegaMenuId) return null;
+    return (
+      menuItems.find((m: any) => String(m.id) === String(activeMegaMenuId)) ||
+      null
+    );
+  }, [activeMegaMenuId, menuItems]);
+
+  const itemSupportsMegaMenu = (item: any) => {
+    const hasCustomSub =
+      Array.isArray(item.children) && item.children.length > 0;
+    const isCatalogLink =
+      String(item.url || "").trim() === "/products" &&
+      dynamicCategories.length > 0;
+    return hasCustomSub || isCatalogLink;
+  };
 
   return (
     <>
@@ -699,58 +946,77 @@ export default function Header() {
                 <nav
                   style={{ fontSize: menuFontSize + "px" }}
                   className="hidden lg:flex items-center gap-4 xl:gap-5 font-bold text-[var(--text-secondary)]"
+                  aria-label="ناوبری اصلی"
                 >
                   {menuItems.map((item: any) => {
-                    const isActive = pathname === item.url;
-                    const hasSub =
-                      Array.isArray(item.children) && item.children.length > 0;
-                    return (
-                      <div key={item.id} className="relative group py-2">
-                        <Link
-                          href={item.url}
-                          className={
-                            "hover:text-[var(--text-primary)] transition whitespace-nowrap flex items-center gap-1 " +
-                            (isActive
-                              ? "text-[var(--accent-blue)] font-black"
-                              : "")
-                          }
-                        >
-                          <span>{item.title}</span>
-                          {hasSub && (
-                            <span className="text-[9px] opacity-70">▼</span>
-                          )}
-                        </Link>
+                    const isActive =
+                      pathname === item.url ||
+                      (item.url !== "/" && pathname.startsWith(item.url));
+                    const hasMega = itemSupportsMegaMenu(item);
+                    const isMegaOpen =
+                      activeMegaMenuId !== null &&
+                      String(activeMegaMenuId) === String(item.id);
 
-                        {hasSub && (
-                          <div className="absolute right-0 top-full pt-1 hidden group-hover:block z-50 min-w-[210px]">
-                            <div className="p-2 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-2xl space-y-1">
-                              {item.children.map((sub2: any) => (
-                                <div key={sub2.id} className="space-y-1">
-                                  <Link
-                                    href={sub2.url || "/products"}
-                                    className="block px-3 py-2 rounded-xl hover:bg-[var(--input-bg)] text-[var(--text-primary)] font-bold text-xs transition"
-                                  >
-                                    {sub2.title}
-                                  </Link>
-                                  {Array.isArray(sub2.children) &&
-                                    sub2.children.length > 0 && (
-                                      <div className="pr-3 border-r border-[var(--card-border)] space-y-0.5">
-                                        {sub2.children.map((sub3: any) => (
-                                          <Link
-                                            key={sub3.id}
-                                            href={sub3.url || "/products"}
-                                            className="block px-2.5 py-1.5 rounded-lg hover:bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[var(--accent-blue)] text-[11px] transition"
-                                          >
-                                            ↳ {sub3.title}
-                                          </Link>
-                                        ))}
-                                      </div>
-                                    )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                    return (
+                      <div
+                        key={item.id}
+                        className="relative py-2"
+                        onMouseEnter={() => {
+                          if (!hasMega) {
+                            setActiveMegaMenuId(null);
+                            return;
+                          }
+                          cancelMegaMenuClose();
+                          setSearchOpen(false);
+                          setActiveMegaMenuId(String(item.id));
+                          if (String(item.url || "").trim() === "/products") {
+                            loadSearchIndex();
+                          }
+                        }}
+                        onMouseLeave={() => {
+                          if (hasMega) scheduleMegaMenuClose();
+                        }}
+                      >
+                        <div className="flex items-center gap-1">
+                          <Link
+                            href={item.url}
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setActiveMegaMenuId(null);
+                            }}
+                            className={
+                              "hover:text-[var(--text-primary)] transition whitespace-nowrap " +
+                              (isActive || isMegaOpen
+                                ? "text-[var(--accent-blue)] font-black"
+                                : "")
+                            }
+                          >
+                            {item.title}
+                          </Link>
+                          {hasMega && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                soundEngine.playClick();
+                                setSearchOpen(false);
+                                setActiveMegaMenuId(
+                                  isMegaOpen ? null : String(item.id)
+                                );
+                              }}
+                              aria-expanded={isMegaOpen}
+                              aria-label={`باز کردن زیرمنوی ${item.title}`}
+                              className={
+                                "w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] transition-transform duration-200 cursor-pointer hover:text-[var(--accent-blue)] " +
+                                (isMegaOpen
+                                  ? "rotate-180 text-[var(--accent-blue)]"
+                                  : "opacity-70")
+                              }
+                            >
+                              ▼
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -765,6 +1031,7 @@ export default function Header() {
                   type="text"
                   value={searchQuery}
                   onFocus={() => {
+                    setActiveMegaMenuId(null);
                     setSearchOpen(true);
                     loadSearchIndex();
                   }}
@@ -773,20 +1040,30 @@ export default function Header() {
                     if (!searchOpen) setSearchOpen(true);
                     loadSearchIndex();
                   }}
+                  onKeyDown={handleSearchKeyDown}
                   placeholder="🔍 جستجو در کالاها، برند و مقالات..."
-                  className="w-full py-2 px-4 pl-8 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] focus:border-[var(--accent-blue)] text-xs font-bold text-[var(--text-primary)] outline-none transition"
+                  aria-label="جستجو در فروشگاه"
+                  className="w-full py-2 px-4 pl-16 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] focus:border-[var(--accent-blue)] text-xs font-bold text-[var(--text-primary)] outline-none transition"
                 />
-                {searchQuery && (
+                {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery("");
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    aria-label="پاک کردن عبارت جستجو"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     ✕
                   </button>
+                ) : (
+                  <kbd
+                    dir="ltr"
+                    className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold text-[var(--text-secondary)] border border-[var(--card-border)] bg-[var(--modal-bg)]/70 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  >
+                    Ctrl K
+                  </kbd>
                 )}
               </div>
             </div>
@@ -797,10 +1074,12 @@ export default function Header() {
                 onClick={() => {
                   soundEngine.playClick();
                   const next = !searchOpen;
+                  setMobileMenuOpen(false);
+                  setActiveMegaMenuId(null);
                   setSearchOpen(next);
                   if (next) {
                     loadSearchIndex();
-                    setTimeout(() => searchInputRef.current?.focus(), 60);
+                    setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
                   }
                 }}
                 className="md:hidden w-9 h-9 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] flex items-center justify-center text-xs transition cursor-pointer"
@@ -834,7 +1113,7 @@ export default function Header() {
                       {userLabel}
                     </span>
                   ) : (
-                    <span className="truncate">سلام، {userLabel}</span>
+                    <span className="truncate">{`سلام، ${userLabel}`}</span>
                   )
                 ) : (
                   <span>حساب کاربری</span>
@@ -859,48 +1138,237 @@ export default function Header() {
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
+                  setSearchOpen(false);
+                  setActiveMegaMenuId(null);
                   setMobileMenuOpen(!mobileMenuOpen);
                 }}
                 className="lg:hidden w-9 h-9 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] flex items-center justify-center text-sm font-bold transition cursor-pointer hover:border-[var(--accent-blue)]"
                 aria-label="منوی ناوبری"
+                aria-expanded={mobileMenuOpen}
               >
                 {mobileMenuOpen ? "✕" : "☰"}
               </button>
             </div>
           </div>
+        </header>
 
-          {searchOpen && (
-            <div className="max-w-3xl mx-auto mt-2.5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-2xl p-4 sm:p-5 space-y-4 text-xs animate-fadeIn">
-              <div className="md:hidden relative">
-                <input
-                  type="text"
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="نام کالا، دسته‌بندی یا مقاله را بنویسید..."
-                  className="w-full p-3 pl-9 rounded-2xl bg-[var(--input-bg)] border border-[var(--accent-blue)] text-xs font-bold text-[var(--text-primary)] outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-secondary)] cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                )}
+        {/* مگا منوی پویا (دسکتاپ) */}
+        {activeMegaItem && (
+          <div
+            onMouseEnter={cancelMegaMenuClose}
+            onMouseLeave={scheduleMegaMenuClose}
+            className="hidden lg:block w-full px-6 pt-2 pointer-events-auto"
+          >
+            <div
+              className="mx-auto max-w-5xl rounded-3xl p-5 shadow-2xl border border-[var(--card-border)] animate-fadeIn"
+              style={{
+                background: "var(--modal-bg)",
+                backdropFilter: "blur(24px) saturate(190%)",
+                WebkitBackdropFilter: "blur(24px) saturate(190%)",
+              }}
+            >
+              <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-[var(--card-border)]">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-5 rounded-full bg-gradient-to-b from-[var(--accent-blue)] to-indigo-500" />
+                  <span className="text-sm font-black text-[var(--text-primary)]">
+                    {activeMegaItem.title}
+                  </span>
+                </div>
+                <Link
+                  href={activeMegaItem.url || "/products"}
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setActiveMegaMenuId(null);
+                  }}
+                  className="text-xs font-black text-[var(--accent-blue)] hover:opacity-80 transition"
+                >
+                  مشاهده همه ←
+                </Link>
               </div>
 
+              {Array.isArray(activeMegaItem.children) &&
+              activeMegaItem.children.length > 0 ? (
+                <div
+                  className={
+                    "grid gap-4 " +
+                    (activeMegaItem.children.length >= 4
+                      ? "grid-cols-4"
+                      : activeMegaItem.children.length === 3
+                      ? "grid-cols-3"
+                      : "grid-cols-2")
+                  }
+                >
+                  {activeMegaItem.children.map((sub2: any) => (
+                    <div
+                      key={sub2.id}
+                      className="p-3.5 rounded-2xl bg-[var(--input-bg)]/70 border border-[var(--card-border)] space-y-2"
+                    >
+                      <Link
+                        href={sub2.url || "/products"}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setActiveMegaMenuId(null);
+                        }}
+                        className="flex items-center justify-between text-xs font-black text-[var(--text-primary)] hover:text-[var(--accent-blue)] transition"
+                      >
+                        <span className="truncate">{sub2.title}</span>
+                        <span className="text-[10px] opacity-60">←</span>
+                      </Link>
+                      {Array.isArray(sub2.children) &&
+                        sub2.children.length > 0 && (
+                          <div className="pt-1.5 border-t border-[var(--card-border)]/70 space-y-1">
+                            {sub2.children.map((sub3: any) => (
+                              <Link
+                                key={sub3.id}
+                                href={sub3.url || "/products"}
+                                onClick={() => {
+                                  soundEngine.playClick();
+                                  setActiveMegaMenuId(null);
+                                }}
+                                className="block px-2 py-1.5 rounded-xl text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:bg-[var(--modal-bg)] transition truncate"
+                              >
+                                {`• ${sub3.title}`}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                  {dynamicCategories.map((cat) => (
+                    <Link
+                      key={cat.name}
+                      href={`/products?category=${encodeURIComponent(cat.name)}`}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setActiveMegaMenuId(null);
+                      }}
+                      className="group p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] transition flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-[var(--text-primary)] group-hover:text-[var(--accent-blue)] truncate transition">
+                          {cat.name}
+                        </div>
+                        {cat.count !== undefined && (
+                          <div className="text-[10px] font-bold text-[var(--text-secondary)] mt-0.5">
+                            {`${cat.count.toLocaleString("fa-IR")} کالا`}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-xs text-[var(--accent-blue)] opacity-60 group-hover:opacity-100 shrink-0 transition">
+                        ←
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* پنل جستجوی زنده آنی (Live Instant Search) */}
+        {searchOpen && (
+          <div className="w-full px-3 sm:px-6 pt-2 pointer-events-auto">
+            <div
+              className="max-w-3xl mx-auto rounded-3xl border border-[var(--card-border)] shadow-2xl p-4 sm:p-5 space-y-4 text-xs animate-fadeIn max-h-[76vh] overflow-y-auto overflow-x-hidden"
+              style={{
+                background: "var(--modal-bg)",
+                backdropFilter: "blur(24px) saturate(190%)",
+                WebkitBackdropFilter: "blur(24px) saturate(190%)",
+              }}
+            >
+              <div className="md:hidden relative flex items-center gap-2">
+                <div className="relative flex-1">
+                  <input
+                    ref={mobileSearchInputRef}
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={handleSearchKeyDown}
+                    placeholder="نام کالا، برند، دسته‌بندی یا مقاله..."
+                    className="w-full p-3 pl-9 rounded-2xl bg-[var(--input-bg)] border border-[var(--accent-blue)] text-xs font-bold text-[var(--text-primary)] outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        mobileSearchInputRef.current?.focus();
+                      }}
+                      aria-label="پاک کردن متن جستجو"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(false)}
+                  className="px-3 py-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] text-xs font-black text-[var(--text-secondary)] shrink-0 cursor-pointer"
+                >
+                  بستن
+                </button>
+              </div>
+
+              {searchQuery.trim().length < 2 && recentSearches.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-[var(--text-secondary)]">
+                      🕒 جستجوهای اخیر شما
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearRecentSearches}
+                      className="text-[10px] font-bold text-rose-500 hover:underline cursor-pointer"
+                    >
+                      پاک کردن
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentSearches.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setSearchQuery(term);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] text-[11px] font-bold text-[var(--text-primary)] transition cursor-pointer"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {searchLoading ? (
-                <div className="py-8 text-center text-[var(--text-secondary)] font-bold">
-                  در حال بارگذاری کاتالوگ جستجو...
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 animate-pulse py-2">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-2xl bg-[var(--input-bg)] flex items-center gap-3"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-[var(--card-border)] shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3 w-3/4 rounded-full bg-[var(--card-border)]" />
+                        <div className="h-2.5 w-1/2 rounded-full bg-[var(--card-border)]" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <>
                   {searchResults.categories.length > 0 && (
                     <div className="space-y-2">
                       <span className="text-[11px] font-black text-[var(--accent-blue)] block">
-                        📂 دسته‌بندی‌های مرتبط:
+                        {searchResults.isSuggested
+                          ? "📂 دسته‌بندی‌های فروشگاه"
+                          : "📂 دسته‌بندی‌های مرتبط"}
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {searchResults.categories.map((cat) => (
@@ -909,9 +1377,10 @@ export default function Header() {
                             href={`/products?category=${encodeURIComponent(cat)}`}
                             onClick={() => {
                               soundEngine.playClick();
+                              saveRecentSearch(cat);
                               setSearchOpen(false);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] font-bold transition"
+                            className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] font-bold text-[var(--text-primary)] transition"
                           >
                             {cat}
                           </Link>
@@ -921,16 +1390,19 @@ export default function Header() {
                   )}
 
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-black text-[var(--accent-blue)]">
                         {searchResults.isSuggested
-                          ? "🔥 جدیدترین کالاهای پیشنهادی:"
-                          : `🛍️ کالاهای منطبق (${searchResults.products.length.toLocaleString("fa-IR")} مورد):`}
+                          ? "🔥 جدیدترین کالاهای پیشنهادی"
+                          : `🛍️ کالاهای منطبق (${searchResults.products.length.toLocaleString("fa-IR")} مورد)`}
                       </span>
                       <Link
                         href="/products"
-                        onClick={() => setSearchOpen(false)}
-                        className="text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)]"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setSearchOpen(false);
+                        }}
+                        className="text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)] shrink-0"
                       >
                         مشاهده همه کالاها ←
                       </Link>
@@ -938,39 +1410,85 @@ export default function Header() {
 
                     {searchResults.products.length === 0 ? (
                       <div className="p-6 rounded-2xl bg-[var(--input-bg)] text-center text-[var(--text-secondary)] font-bold">
-                        کالایی با عبارت «{searchQuery}» یافت نشد.
+                        {`کالایی با عبارت «${searchQuery}» یافت نشد.`}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                        {searchResults.products.map((prod) => {
-                          const effectivePrice =
-                            prod.discount_price || prod.price;
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto">
+                        {searchResults.products.map((prod, idx) => {
+                          const hasDisc = Boolean(
+                            prod.discount_price &&
+                              prod.discount_price > 0 &&
+                              prod.discount_price < prod.price
+                          );
+                          const effectivePrice = hasDisc
+                            ? Number(prod.discount_price)
+                            : prod.price;
+                          const discPct =
+                            hasDisc && prod.price > 0
+                              ? Math.round(
+                                  (1 - effectivePrice / prod.price) * 100
+                                )
+                              : 0;
+                          const isHighlighted = activeResultIdx === idx;
+
                           return (
                             <Link
                               key={prod.id}
                               href={`/products/${prod.id}`}
+                              onMouseEnter={() => setActiveResultIdx(idx)}
                               onClick={() => {
                                 soundEngine.playClick();
+                                saveRecentSearch(searchQuery || prod.title);
                                 setSearchOpen(false);
                               }}
-                              className="p-2.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] transition flex items-center gap-3"
+                              className={
+                                "p-2.5 rounded-2xl bg-[var(--input-bg)] border transition flex items-center gap-3 min-w-0 " +
+                                (isHighlighted
+                                  ? "border-[var(--accent-blue)] ring-2 ring-[var(--accent-blue)]/25"
+                                  : "border-[var(--card-border)] hover:border-[var(--accent-blue)]")
+                              }
                             >
-                              <img
-                                src={prod.image}
-                                alt={prod.title}
-                                className="w-12 h-12 rounded-xl object-contain bg-[var(--modal-bg)] p-1 border border-[var(--card-border)] shrink-0"
-                              />
-                              <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="relative w-14 h-14 rounded-xl bg-[var(--modal-bg)] p-1.5 border border-[var(--card-border)] shrink-0 flex items-center justify-center">
+                                <img
+                                  src={prod.image}
+                                  alt={prod.title}
+                                  className="w-full h-full object-contain"
+                                />
+                                {discPct > 0 && (
+                                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black leading-none">
+                                    {`${discPct}٪`}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
                                 <div className="font-black text-xs text-[var(--text-primary)] truncate">
                                   {prod.title}
                                 </div>
-                                <div className="text-[10px] text-[var(--text-secondary)]">
-                                  {prod.category}
+                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-secondary)] truncate">
+                                  <span>{prod.category}</span>
+                                  {prod.brand && (
+                                    <span className="opacity-70">
+                                      {`• ${prod.brand}`}
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="font-mono font-black text-[11px] text-emerald-500">
-                                  {prod.stock <= 0
-                                    ? "ناموجود"
-                                    : `${effectivePrice.toLocaleString("fa-IR")} تومان`}
+                                <div className="flex items-center gap-2">
+                                  {prod.stock <= 0 ? (
+                                    <span className="text-[10px] font-black text-rose-500">
+                                      ناموجود
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <span className="font-mono font-black text-[11px] text-[var(--accent-blue)]">
+                                        {`${effectivePrice.toLocaleString("fa-IR")} تومان`}
+                                      </span>
+                                      {hasDisc && (
+                                        <span className="font-mono text-[10px] line-through text-[var(--text-secondary)]">
+                                          {prod.price.toLocaleString("fa-IR")}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
                                 </div>
                               </div>
                             </Link>
@@ -983,103 +1501,232 @@ export default function Header() {
                   {searchResults.posts.length > 0 && (
                     <div className="space-y-2 pt-2 border-t border-[var(--card-border)]">
                       <span className="text-[11px] font-black text-indigo-400 block">
-                        📚 مقالات و راهنماهای مرتبط در مجله:
+                        📚 مقالات و راهنماهای مرتبط در مجله
                       </span>
                       <div className="space-y-1.5">
-                        {searchResults.posts.map((post) => (
-                          <Link
-                            key={post.id}
-                            href={`/blog/${encodeURIComponent(post.slug)}`}
-                            onClick={() => {
-                              soundEngine.playClick();
-                              setSearchOpen(false);
-                            }}
-                            className="block p-2.5 rounded-xl bg-[var(--input-bg)] hover:border-[var(--accent-blue)] border border-transparent font-bold truncate transition"
-                          >
-                            📄 {post.title}
-                          </Link>
-                        ))}
+                        {searchResults.posts.map((post, pIdx) => {
+                          const globalIdx = searchResults.products.length + pIdx;
+                          const isHighlighted = activeResultIdx === globalIdx;
+                          return (
+                            <Link
+                              key={post.id}
+                              href={`/blog/${encodeURIComponent(post.slug)}`}
+                              onMouseEnter={() => setActiveResultIdx(globalIdx)}
+                              onClick={() => {
+                                soundEngine.playClick();
+                                saveRecentSearch(searchQuery || post.title);
+                                setSearchOpen(false);
+                              }}
+                              className={
+                                "block p-2.5 rounded-xl bg-[var(--input-bg)] border font-bold truncate transition " +
+                                (isHighlighted
+                                  ? "border-[var(--accent-blue)] text-[var(--accent-blue)]"
+                                  : "border-transparent hover:border-[var(--accent-blue)] text-[var(--text-primary)]")
+                              }
+                            >
+                              {`📄 ${post.title}`}
+                            </Link>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
+
+                  <div className="hidden sm:flex items-center justify-between pt-2.5 border-t border-[var(--card-border)] text-[10px] font-bold text-[var(--text-secondary)]">
+                    <span>↑↓ جابجایی • Enter باز کردن • Esc بستن</span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(false)}
+                      className="hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      بستن پنل ✕
+                    </button>
+                  </div>
                 </>
               )}
             </div>
-          )}
-        </header>
+          </div>
+        )}
       </div>
 
       {showAnnouncement && <div className="h-7 w-full" />}
       {showDeviceOffer && <div className="h-7 w-full" />}
 
+      {/* منوی آکاردئونی لمسی موبایل */}
       {mobileMenuOpen && (
-        <div
-          className="lg:hidden fixed inset-x-0 top-[88px] z-30 px-3"
-          dir="rtl"
-        >
-          <div className="rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-2xl p-4 space-y-1.5 max-h-[75vh] overflow-y-auto">
-            <Link
-              href={userLabel ? "/account" : "/login"}
-              onClick={() => soundEngine.playClick()}
-              className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/20 text-xs font-black text-[var(--accent-blue)] mb-3"
+        <>
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden fixed inset-0 z-[35] bg-black/45 backdrop-blur-sm"
+            aria-hidden="true"
+          />
+          <div
+            className="lg:hidden fixed inset-x-0 top-[84px] z-[45] px-3"
+            dir="rtl"
+          >
+            <div
+              className="rounded-3xl border border-[var(--card-border)] shadow-2xl p-4 space-y-2 max-h-[calc(100vh-152px)] overflow-y-auto overflow-x-hidden"
+              style={{
+                background: "var(--modal-bg)",
+                backdropFilter: "blur(24px) saturate(190%)",
+                WebkitBackdropFilter: "blur(24px) saturate(190%)",
+              }}
             >
-              <span className="text-base">👤</span>
-              <span>
-                {userLabel
-                  ? "پنل کاربری (" + userLabel + ")"
-                  : "ورود / ثبت‌نام سریع"}
-              </span>
-            </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setMobileMenuOpen(false);
+                  setSearchOpen(true);
+                  loadSearchIndex();
+                  setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] text-xs font-bold text-[var(--text-secondary)] cursor-pointer"
+              >
+                <span>🔍 جستجوی سریع کالا و دسته‌بندی...</span>
+                <span className="text-[10px] font-black text-[var(--accent-blue)]">
+                  جستجو
+                </span>
+              </button>
 
-            {menuItems.map((item: any) => (
-              <div key={item.id} className="space-y-1">
-                <Link
-                  href={item.url}
-                  onClick={() => soundEngine.playClick()}
-                  className={
-                    "flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition " +
-                    (pathname === item.url
-                      ? "bg-[var(--accent-blue)] text-white"
-                      : "hover:bg-[var(--input-bg)] text-[var(--text-primary)]")
-                  }
-                >
-                  <span>{item.title}</span>
-                </Link>
+              <Link
+                href={userLabel ? "/account" : "/login"}
+                onClick={() => {
+                  soundEngine.playClick();
+                  setMobileMenuOpen(false);
+                }}
+                className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/20 text-xs font-black text-[var(--accent-blue)]"
+              >
+                <span className="text-base">👤</span>
+                <span className="truncate">
+                  {userLabel
+                    ? `پنل کاربری (${userLabel})`
+                    : "ورود / ثبت‌نام سریع"}
+                </span>
+              </Link>
 
-                {Array.isArray(item.children) && item.children.length > 0 && (
-                  <div className="pr-4 border-r-2 border-[var(--card-border)] space-y-1">
-                    {item.children.map((sub2: any) => (
-                      <div key={sub2.id} className="space-y-0.5">
+              <div className="space-y-1.5 pt-1">
+                {menuItems.map((item: any) => {
+                  const hasCustomChildren =
+                    Array.isArray(item.children) && item.children.length > 0;
+                  const hasDynamicCats =
+                    !hasCustomChildren &&
+                    String(item.url || "").trim() === "/products" &&
+                    dynamicCategories.length > 0;
+                  const expandable = hasCustomChildren || hasDynamicCats;
+                  const isExpanded =
+                    expandedMobileMenuId !== null &&
+                    String(expandedMobileMenuId) === String(item.id);
+                  const isCurrent = pathname === item.url;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-[var(--card-border)]/70 bg-[var(--input-bg)]/45 overflow-hidden"
+                    >
+                      <div className="flex items-center">
                         <Link
-                          href={sub2.url || "/products"}
-                          onClick={() => soundEngine.playClick()}
-                          className="block px-3 py-2 rounded-xl text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)] hover:bg-[var(--input-bg)]"
+                          href={item.url}
+                          onClick={() => {
+                            soundEngine.playClick();
+                            setMobileMenuOpen(false);
+                          }}
+                          className={
+                            "flex-1 px-4 py-3 text-xs font-black transition truncate " +
+                            (isCurrent
+                              ? "text-[var(--accent-blue)]"
+                              : "text-[var(--text-primary)]")
+                          }
                         >
-                          ↳ {sub2.title}
+                          {item.title}
                         </Link>
-                        {Array.isArray(sub2.children) &&
-                          sub2.children.length > 0 && (
-                            <div className="pr-4 space-y-0.5">
-                              {sub2.children.map((sub3: any) => (
+                        {expandable && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setExpandedMobileMenuId(
+                                isExpanded ? null : String(item.id)
+                              );
+                            }}
+                            aria-expanded={isExpanded}
+                            aria-label={`باز کردن زیرمجموعه ${item.title}`}
+                            className="w-11 h-11 flex items-center justify-center border-r border-[var(--card-border)]/60 text-[var(--text-secondary)] cursor-pointer shrink-0"
+                          >
+                            <span
+                              className={
+                                "text-[10px] transition-transform duration-200 inline-block " +
+                                (isExpanded ? "rotate-180 text-[var(--accent-blue)]" : "")
+                              }
+                            >
+                              ▼
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      {expandable && isExpanded && (
+                        <div className="px-3 pb-3 pt-1.5 border-t border-[var(--card-border)]/60 space-y-1.5">
+                          {hasCustomChildren
+                            ? item.children.map((sub2: any) => (
+                                <div key={sub2.id} className="space-y-1">
+                                  <Link
+                                    href={sub2.url || "/products"}
+                                    onClick={() => {
+                                      soundEngine.playClick();
+                                      setMobileMenuOpen(false);
+                                    }}
+                                    className="block px-3 py-2 rounded-xl text-[11px] font-black text-[var(--text-primary)] bg-[var(--modal-bg)]/70 hover:text-[var(--accent-blue)]"
+                                  >
+                                    {`↳ ${sub2.title}`}
+                                  </Link>
+                                  {Array.isArray(sub2.children) &&
+                                    sub2.children.length > 0 && (
+                                      <div className="pr-3 space-y-1">
+                                        {sub2.children.map((sub3: any) => (
+                                          <Link
+                                            key={sub3.id}
+                                            href={sub3.url || "/products"}
+                                            onClick={() => {
+                                              soundEngine.playClick();
+                                              setMobileMenuOpen(false);
+                                            }}
+                                            className="block px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent-blue)]"
+                                          >
+                                            {`• ${sub3.title}`}
+                                          </Link>
+                                        ))}
+                                      </div>
+                                    )}
+                                </div>
+                              ))
+                            : dynamicCategories.map((cat) => (
                                 <Link
-                                  key={sub3.id}
-                                  href={sub3.url || "/products"}
-                                  onClick={() => soundEngine.playClick()}
-                                  className="block px-2.5 py-1.5 rounded-lg text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-blue)]"
+                                  key={cat.name}
+                                  href={`/products?category=${encodeURIComponent(cat.name)}`}
+                                  onClick={() => {
+                                    soundEngine.playClick();
+                                    setMobileMenuOpen(false);
+                                  }}
+                                  className="flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold text-[var(--text-primary)] bg-[var(--modal-bg)]/70 hover:text-[var(--accent-blue)]"
                                 >
-                                  • {sub3.title}
+                                  <span className="truncate">{cat.name}</span>
+                                  {cat.count !== undefined && (
+                                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0">
+                                      {`${cat.count.toLocaleString("fa-IR")} کالا`}
+                                    </span>
+                                  )}
                                 </Link>
                               ))}
-                            </div>
-                          )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            ))}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </>
   );

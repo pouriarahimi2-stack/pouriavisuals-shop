@@ -104,7 +104,7 @@ export default function ProductList({
       )}
 
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-6 animate-pulse">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 sm:gap-4 md:gap-6 animate-pulse">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div
               key={idx}
@@ -153,7 +153,7 @@ export default function ProductList({
               </div>
 
               {/* ردیف ۴تایی محصولات هر دسته‌بندی */}
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 sm:gap-4 md:gap-6">
                 {group.previewItems.map((prod) => (
                   <ProductCard key={prod.id} product={prod} />
                 ))}

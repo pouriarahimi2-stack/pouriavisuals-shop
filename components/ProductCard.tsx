@@ -247,8 +247,7 @@ export default function ProductCard({ product }: ProductCardProps) {
 
   return (
     <div
-      className="group card-glass card-liquid-shine card-hover-glow flex flex-col justify-between relative h-full overflow-hidden"
-      style={{ borderRadius: "1.5rem" }}
+      className="group card-glass card-liquid-shine card-hover-glow flex flex-col justify-between relative h-full overflow-hidden transition-transform duration-300 hover:-translate-y-1 rounded-[1.75rem] sm:rounded-[1.5rem]"
     >
       <div
         className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
@@ -261,12 +260,12 @@ export default function ProductCard({ product }: ProductCardProps) {
       <Link
         href={"/products/" + product.id}
         onClick={() => soundEngine.playClick()}
-        className="flex-1 block p-3 sm:p-4 space-y-2 sm:space-y-3 relative z-10"
+        className="flex-1 block p-4 space-y-3.5 sm:space-y-3 relative z-10"
       >
         <div
-          className="relative aspect-square overflow-hidden flex items-center justify-center p-3 sm:p-4"
+          className="relative aspect-[4/3] sm:aspect-square overflow-hidden flex items-center justify-center p-5 sm:p-4"
           style={{
-            borderRadius: "1.25rem",
+            borderRadius: "1.35rem",
             background: "var(--input-bg)",
             border: "1px solid var(--glass-border)",
           }}
@@ -282,13 +281,13 @@ export default function ProductCard({ product }: ProductCardProps) {
             }}
           />
           {discPct > 0 && (
-            <span className="badge-capsule badge-discount absolute top-2.5 right-2.5 text-[10px]">
-              {discPct}٪
+            <span className="badge-capsule badge-discount absolute top-3 right-3 sm:top-2.5 sm:right-2.5 text-xs sm:text-[10px] px-3 py-1 sm:px-2.5 sm:py-0.5 shadow-md">
+              {`${discPct}٪`}
             </span>
           )}
           {isLowStock && (
-            <span className="badge-capsule badge-warning absolute top-2.5 left-2.5 text-[9px]">
-              تنها {numericStock}
+            <span className="badge-capsule badge-warning absolute top-3 left-3 sm:top-2.5 sm:left-2.5 text-[11px] sm:text-[9px] px-2.5 py-1 sm:px-2 sm:py-0.5 shadow-sm">
+              {`تنها ${numericStock} عدد`}
             </span>
           )}
           {isOutOfStock && (
@@ -302,11 +301,11 @@ export default function ProductCard({ product }: ProductCardProps) {
               }}
             >
               <span
-                className="badge-capsule text-[11px]"
+                className="badge-capsule text-xs sm:text-[11px]"
                 style={{
-                  background: "rgba(0,0,0,0.7)",
+                  background: "rgba(0,0,0,0.72)",
                   color: "#fff",
-                  border: "1px solid rgba(255,255,255,0.15)",
+                  border: "1px solid rgba(255,255,255,0.18)",
                 }}
               >
                 ناموجود
@@ -315,19 +314,32 @@ export default function ProductCard({ product }: ProductCardProps) {
           )}
         </div>
 
-        <div className="space-y-1.5 px-0.5">
+        <div className="space-y-2 sm:space-y-1.5 px-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {product.category && (
               <span
-                className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black"
+                className="inline-flex items-center px-3 py-1 sm:px-2.5 sm:py-0.5 rounded-full text-[11px] sm:text-[10px] font-black"
                 style={{
                   background:
                     "linear-gradient(135deg,var(--accent-blue),var(--accent-violet))",
                   color: "#fff",
-                  opacity: 0.9,
+                  opacity: 0.92,
                 }}
               >
                 {product.category}
+              </span>
+            )}
+
+            {product.brand && (
+              <span
+                className="inline-flex items-center px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-full text-[10px] sm:text-[9px] font-bold border"
+                style={{
+                  background: "var(--input-bg)",
+                  borderColor: "var(--glass-border)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {product.brand}
               </span>
             )}
 
@@ -336,7 +348,7 @@ export default function ProductCard({ product }: ProductCardProps) {
                 type="button"
                 onClick={handleCopyCoupon}
                 className={
-                  "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-mono font-black transition cursor-pointer shadow-sm " +
+                  "inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[10px] sm:text-[9px] font-mono font-black transition cursor-pointer shadow-sm " +
                   (targetedCoupon.isProductSpecific
                     ? "bg-amber-500 text-slate-950 hover:bg-amber-400"
                     : "bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 hover:bg-emerald-500 hover:text-white")
@@ -346,50 +358,62 @@ export default function ProductCard({ product }: ProductCardProps) {
                 <span>🏷️</span>
                 <span>{copiedCoupon ? "کپی شد ✓" : targetedCoupon.code}</span>
                 <span className="font-sans font-bold">
-                  ({targetedCoupon.label})
+                  {`(${targetedCoupon.label})`}
                 </span>
               </button>
             )}
           </div>
 
           <h3
-            className="text-[11px] sm:text-xs font-black line-clamp-2 leading-relaxed min-h-[30px] sm:min-h-[34px]"
+            className="text-base sm:text-xs md:text-[13px] font-black line-clamp-2 leading-relaxed min-h-[44px] sm:min-h-[34px]"
             style={{ color: "var(--text-primary)" }}
           >
             {title}
           </h3>
+
+          {product.warranty && (
+            <div className="flex sm:hidden items-center gap-1.5 text-[11px] font-bold pt-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <span
+                className="truncate"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {product.warranty}
+              </span>
+            </div>
+          )}
         </div>
       </Link>
 
       <div
-        className="px-3.5 sm:px-4 pb-4 pt-2 relative z-10"
+        className="px-4 pb-4 pt-3 sm:pt-2.5 relative z-10"
         style={{ borderTop: "1px solid var(--glass-border)" }}
       >
-        <div className="flex items-center justify-between gap-1.5 mb-2.5">
+        <div className="flex items-center justify-between gap-2 mb-3 sm:mb-2.5">
           {discPct > 0 ? (
             <div className="space-y-0.5 min-w-0">
               <span
-                className="line-through text-[9px] sm:text-[10px] block truncate"
+                className="line-through text-xs sm:text-[10px] block truncate"
                 style={{ color: "var(--text-secondary)" }}
                 suppressHydrationWarning
               >
-                {formatPrice(basePrice)} ت
+                {`${formatPrice(basePrice)} ت`}
               </span>
               <span
-                className="font-black text-xs sm:text-base block truncate"
+                className="font-black text-lg sm:text-base block truncate"
                 style={{ color: "var(--accent-blue)" }}
                 suppressHydrationWarning
               >
-                {formatPrice(finalPrice)} ت
+                {`${formatPrice(finalPrice)} ت`}
               </span>
             </div>
           ) : (
             <span
-              className="font-black text-xs sm:text-base truncate"
+              className="font-black text-lg sm:text-base truncate"
               style={{ color: "var(--text-primary)" }}
               suppressHydrationWarning
             >
-              {formatPrice(basePrice)} ت
+              {`${formatPrice(basePrice)} ت`}
             </span>
           )}
 
@@ -402,7 +426,7 @@ export default function ProductCard({ product }: ProductCardProps) {
               toggleCompareProduct({ ...product, image: imgSrc });
             }}
             className={
-              "px-2 sm:px-2.5 py-1 rounded-xl text-[9px] sm:text-[10px] font-black transition cursor-pointer shrink-0 flex items-center gap-1 border " +
+              "px-3 py-2 sm:px-2.5 sm:py-1 rounded-xl text-xs sm:text-[10px] font-black transition cursor-pointer shrink-0 flex items-center gap-1 border " +
               (compared
                 ? "bg-[var(--accent-blue)] text-white border-[var(--accent-blue)] shadow-sm"
                 : "bg-[var(--input-bg)] text-[var(--text-secondary)] border-[var(--card-border)] hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]")

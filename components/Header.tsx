@@ -994,8 +994,9 @@ export default function Header() {
                             {item.title}
                           </Link>
                           {hasMega && (
-                            <button
-                              type="button"
+                            <span
+                              role="button"
+                              tabIndex={0}
                               onClick={(e) => {
                                 e.preventDefault();
                                 soundEngine.playClick();
@@ -1004,17 +1005,27 @@ export default function Header() {
                                   isMegaOpen ? null : String(item.id)
                                 );
                               }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  soundEngine.playClick();
+                                  setSearchOpen(false);
+                                  setActiveMegaMenuId(
+                                    isMegaOpen ? null : String(item.id)
+                                  );
+                                }
+                              }}
                               aria-expanded={isMegaOpen}
-                              aria-label={`باز کردن زیرمنوی ${item.title}`}
+                              aria-label={`باز کردن زیرمجموعه ${item.title}`}
                               className={
-                                "w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] transition-transform duration-200 cursor-pointer hover:text-[var(--accent-blue)] " +
+                                "w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] transition-transform duration-200 cursor-pointer hover:text-[var(--accent-blue)] select-none " +
                                 (isMegaOpen
                                   ? "rotate-180 text-[var(--accent-blue)]"
                                   : "opacity-70")
                               }
                             >
                               ▼
-                            </button>
+                            </span>
                           )}
                         </div>
                       </div>

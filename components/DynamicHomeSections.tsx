@@ -154,7 +154,6 @@ export default function DynamicHomeSections({
   }, []);
 
   useEffect(() => {
-    if (initialProducts.length === 0) fetchLiveHomeData();
     window.addEventListener("banners_updated", fetchLiveHomeData);
     window.addEventListener("products_updated", fetchLiveHomeData);
     const ch = supabase
@@ -249,11 +248,52 @@ export default function DynamicHomeSections({
     return null;
   };
 
+  const sysSettings =
+    activeSiteInfo?.settings ||
+    activeSiteInfo?.system_settings ||
+    layoutCfg?.system_settings ||
+    {};
+  const persisted = layoutCfg?._persisted_identity || {};
+  const heroSiteName = String(
+    sysSettings.site_name ||
+      persisted.site_name ||
+      activeSiteInfo?.site_name ||
+      "آکسون کور | Axon Core"
+  ).trim();
+  const heroTagline = String(
+    sysSettings.tagline ||
+      persisted.tagline ||
+      activeSiteInfo?.tagline ||
+      ""
+  ).trim();
+
   return (
     <div
-      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-6 sm:space-y-10 pb-32 md:pb-16 font-sans select-text"
+      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-6 sm:space-y-8 pb-32 md:pb-16 font-sans select-text"
       dir="rtl"
     >
+      <section className="pt-2 sm:pt-3">
+        <div className="px-5 py-4 sm:px-7 sm:py-5 rounded-3xl glass-morphism border border-[var(--card-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-[var(--text-primary)] truncate">
+              {heroSiteName}
+            </h1>
+            {heroTagline && (
+              <p className="text-xs sm:text-sm font-medium text-[var(--text-secondary)] leading-relaxed">
+                {heroTagline}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0 text-[11px] font-black">
+            <span className="px-3 py-1.5 rounded-full bg-[var(--accent-blue)]/10 text-[var(--accent-blue)] border border-[var(--accent-blue)]/20">
+              ✓ تضمین اصالت کالا
+            </span>
+            <span className="px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              🚚 ارسال سریع سراسری
+            </span>
+          </div>
+        </div>
+      </section>
       {rawSections.map((sec: any) => renderSection(sec))}
     </div>
   );

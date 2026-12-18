@@ -9,10 +9,10 @@ import { randomUUID } from "crypto";
 export const dynamic = "force-dynamic";
 
 const CATEGORY_DEFAULT_IMAGES: Record<string, string> = {
-  hardware: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=1200",
-  gadgets: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200",
-  ai: "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=1200",
-  gaming: "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1200",
+  hardware: "/backgrounds/axon-bg-1-motherboard-pro.svg",
+  gadgets: "/backgrounds/axon-bg-2-hologram-hud.svg",
+  ai: "/backgrounds/axon-bg-3-apple-liquid-aurora.svg",
+  gaming: "/backgrounds/axon-bg-4-cyber-matrix-tunnel.svg",
 };
 
 function buildDeepSeoNewsHtml(

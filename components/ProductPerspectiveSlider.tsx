@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
+import { useSiteInfo } from "@/context/SiteInfoContext";
 
 interface Props {
   products?: any[];
@@ -24,12 +25,19 @@ export default function ProductPerspectiveSlider({
   customTitle,
   customSubtitle,
 }: Props = {}) {
-  const [products, setProducts] = useState<any[]>([]);
+  const { siteInfo } = useSiteInfo();
+  const [products, setProducts] = useState<any[]>(() =>
+    propProducts && propProducts.length > 0 ? propProducts.slice(0, 6) : []
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [sliderConfig, setSliderConfig] = useState({
-    opacity: 30,
-    customBg: "",
-  });
+  const bgCfg =
+    siteInfo?.theme_builder_config?.globalBackground ||
+    siteInfo?.homepage_layout_config?.theme_builder_config?.globalBackground ||
+    {};
+  const sliderConfig = {
+    opacity: Number(bgCfg.sliderBgOpacity ?? 30),
+    customBg: bgCfg.sliderCustomBgUrl || "",
+  };
 
   const [touchStart, setTouchStart] = useState(0);
   const [touchEnd, setTouchEnd] = useState(0);
@@ -43,28 +51,9 @@ export default function ProductPerspectiveSlider({
   }, [products.length]);
 
   useEffect(() => {
-    fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        const bg = json?.config?.globalBackground || {};
-        setSliderConfig({
-          opacity: Number(bg.sliderBgOpacity ?? 30),
-          customBg: bg.sliderCustomBgUrl || "",
-        });
-      })
-      .catch(() => {});
-
     if (propProducts && propProducts.length > 0) {
       setProducts(propProducts.slice(0, 6));
-      return;
     }
-    fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        const list = Array.isArray(json.data) ? json.data : json.products || [];
-        setProducts(list.slice(0, 6));
-      })
-      .catch(() => {});
   }, [propProducts]);
 
   const handleTouchStart = (e: React.TouchEvent) =>

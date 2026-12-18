@@ -28,12 +28,32 @@ const CATEGORY_LABELS: Record<string, string> = {
   gaming: "🎮 گیمینگ و تصویر",
 };
 
+const LOCAL_NEWS_FALLBACKS: Record<string, string> = {
+  hardware: "/backgrounds/axon-bg-1-motherboard-pro.svg",
+  gadgets: "/backgrounds/axon-bg-2-hologram-hud.svg",
+  ai: "/backgrounds/axon-bg-3-apple-liquid-aurora.svg",
+  gaming: "/backgrounds/axon-bg-4-cyber-matrix-tunnel.svg",
+};
+
+function normalizeNewsItem(item: TechNewsItem): TechNewsItem {
+  const rawImg = String(item?.image_url || "").trim();
+  const cat = String(item?.category || "").toLowerCase();
+  const localFallback = LOCAL_NEWS_FALLBACKS[cat] || "/backgrounds/axon-bg-5-hex-honeycomb-shield.svg";
+  let safeImg = rawImg || localFallback;
+  if (!rawImg || rawImg.includes("images.unsplash.com")) {
+    safeImg = localFallback;
+  } else if (rawImg.includes(".supabase.co/storage/")) {
+    safeImg = "/api/media-proxy?url=" + encodeURIComponent(rawImg);
+  }
+  return { ...item, image_url: safeImg };
+}
+
 export default function TechNewsHubClient({
   initialNews,
 }: {
   initialNews: TechNewsItem[];
 }) {
-  const [news, setNews] = useState<TechNewsItem[]>(initialNews || []);
+  const [news, setNews] = useState<TechNewsItem[]>(() => (initialNews || []).map(normalizeNewsItem));
   const [loading, setLoading] = useState(
     !Array.isArray(initialNews) || initialNews.length === 0
   );
@@ -42,7 +62,7 @@ export default function TechNewsHubClient({
 
   useEffect(() => {
     if (Array.isArray(initialNews) && initialNews.length > 0) {
-      setNews(initialNews);
+      setNews(initialNews.map(normalizeNewsItem));
       setLoading(false);
     }
   }, [initialNews]);
@@ -58,7 +78,7 @@ export default function TechNewsHubClient({
           const key = String(item.title || "").trim().toLowerCase();
           if (!seen.has(key)) {
             seen.add(key);
-            uniqueList.push(item);
+            uniqueList.push(normalizeNewsItem(item));
           }
         }
         setNews(uniqueList);

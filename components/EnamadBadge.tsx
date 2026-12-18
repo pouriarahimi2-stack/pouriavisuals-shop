@@ -10,6 +10,7 @@ interface EnamadBadgeProps {
 
 const DEFAULT_ENAMAD_ID = "7434404";
 const DEFAULT_ENAMAD_CODE = "RqxtofLwJnKsvqQACWz1mvYVVKykOrtD";
+const USE_LOCAL_OFFICIAL_LOGO = false;
 
 function resolveEnamadParams(codeProp?: string, linkProp?: string) {
   let resolvedId = DEFAULT_ENAMAD_ID;
@@ -40,11 +41,14 @@ function resolveEnamadParams(codeProp?: string, linkProp?: string) {
     encodeURIComponent(resolvedId) +
     "&Code=" +
     encodeURIComponent(resolvedCode);
-  const logoSrc =
-    "/api/enamad/logo?id=" +
+  const directOfficialLogo =
+    "https://trustseal.enamad.ir/logo.aspx?id=" +
     encodeURIComponent(resolvedId) +
-    "&code=" +
+    "&Code=" +
     encodeURIComponent(resolvedCode);
+  const logoSrc = USE_LOCAL_OFFICIAL_LOGO
+    ? "/images/enamad-logo.png"
+    : directOfficialLogo;
 
   return { resolvedCode, href, logoSrc };
 }
@@ -68,10 +72,11 @@ export default function EnamadBadge({ code, link, className = "" }: EnamadBadgeP
             referrerPolicy="origin"
             src={logoSrc}
             alt="نماد اعتماد الکترونیکی آکسون کور"
-            loading="lazy"
+            loading="eager"
             decoding="async"
             width={88}
             height={88}
+            className="object-contain"
             style={{ cursor: "pointer" }}
             onError={() => setImgFailed(true)}
             {...({ code: resolvedCode } as any)}

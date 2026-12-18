@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSiteInfo } from "@/context/SiteInfoContext";
 import {
   ShieldCheck,
   Truck,
@@ -16,7 +17,8 @@ import {
 } from "lucide-react";
 
 export default function AboutPage() {
-  const [siteInfo, setSiteInfo] = useState<Record<string, any>>({});
+  const { siteInfo: ctxSiteInfo } = useSiteInfo();
+  const siteInfo = (ctxSiteInfo || {}) as Record<string, any>;
   const [catalogStats, setCatalogStats] = useState<{
     productsCount: number;
     categoriesCount: number;
@@ -24,18 +26,10 @@ export default function AboutPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/site-info?t=" + Date.now(), { cache: "no-store" })
-        .then((r) => r.json())
-        .catch(() => ({})),
-      fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
-        .then((r) => r.json())
-        .catch(() => ({})),
-    ])
-      .then(([siteJson, prodJson]) => {
-        const info = siteJson?.data || siteJson?.siteInfo || siteJson || {};
-        setSiteInfo(info);
-
+    fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => ({}))
+      .then((prodJson) => {
         const prods = Array.isArray(prodJson?.data)
           ? prodJson.data
           : Array.isArray(prodJson?.products)

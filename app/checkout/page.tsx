@@ -2,14 +2,14 @@
 "use client";
 
 import SecurityCaptchaBox from "@/components/SecurityCaptchaBox";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
+import { useSiteInfo } from "@/context/SiteInfoContext";
 import { soundEngine } from "@/lib/soundEngine";
 import { IRAN_PROVINCES_CITIES } from "@/lib/iranProvinces";
 import { formatPrice } from "@/lib/formatters";
-import { supabase } from "@/lib/supabase";
 
 const CHECKOUT_DRAFT_KEY = "axon_checkout_form_draft_v2027";
 const PENDING_GATEWAY_ORDER_KEY = "axon_pending_gateway_order_v1";
@@ -131,6 +131,9 @@ export default function CheckoutPage() {
     removeCoupon,
     clearCart,
   } = useCart() as any;
+  const { siteInfo } = useSiteInfo();
+  const checkoutFormRef = useRef<HTMLFormElement | null>(null);
+  const finalSectionRef = useRef<HTMLDivElement | null>(null);
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -267,22 +270,19 @@ export default function CheckoutPage() {
     fetchWalletForPhone(phone);
   }, [phone, fetchWalletForPhone]);
 
+  useEffect(() => {
+    if (!siteInfo) return;
+    const extracted = extractFinancialRulesFromPayload(siteInfo);
+    if (extracted) setFinancialRules(extracted);
+  }, [siteInfo]);
+
   const fetchLiveStoreRules = useCallback(async () => {
     try {
-      const [settingsRes, siteInfoRes] = await Promise.allSettled([
-        fetch("/api/admin/settings?t=" + Date.now(), { cache: "no-store" }),
-        fetch("/api/site-info?t=" + Date.now(), { cache: "no-store" }),
-      ]);
-      if (settingsRes.status === "fulfilled" && settingsRes.value.ok) {
-        const sJson = await settingsRes.value.json();
-        const extracted = extractFinancialRulesFromPayload(sJson);
-        if (extracted) {
-          setFinancialRules(extracted);
-          return;
-        }
-      }
-      if (siteInfoRes.status === "fulfilled" && siteInfoRes.value.ok) {
-        const infoJson = await siteInfoRes.value.json();
+      const siteInfoRes = await fetch("/api/site-info?t=" + Date.now(), {
+        cache: "no-store",
+      });
+      if (siteInfoRes.ok) {
+        const infoJson = await siteInfoRes.json();
         const extracted = extractFinancialRulesFromPayload(infoJson);
         if (extracted) setFinancialRules(extracted);
       }
@@ -290,7 +290,6 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    fetchLiveStoreRules();
     try {
       const userSess = localStorage.getItem("axon_user_session");
       setIsUserLoggedIn(Boolean(userSess));
@@ -305,24 +304,20 @@ export default function CheckoutPage() {
       setIsUserLoggedIn(false);
     }
 
-    const channel = supabase
-      .channel("realtime-checkout-store-settings")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "site_info" },
-        (payload) => {
-          if (payload?.new) {
-            const updated = extractFinancialRulesFromPayload(payload.new);
-            if (updated) setFinancialRules(updated);
-          }
-          fetchLiveStoreRules();
-        }
-      )
-      .subscribe();
+    window.addEventListener("site_info_updated", fetchLiveStoreRules);
     return () => {
-      supabase.removeChannel(channel);
+      window.removeEventListener("site_info_updated", fetchLiveStoreRules);
     };
   }, [fetchLiveStoreRules, fetchWalletForPhone]);
+
+  useEffect(() => {
+    if (!otpModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOtpModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [otpModalOpen]);
 
   const qualifiesForFreeShipping =
     financialRules.freeShippingThreshold > 0 &&
@@ -683,27 +678,127 @@ export default function CheckoutPage() {
     }
   };
 
+  const normalizedPhoneDigits = phone
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/\D/g, "");
+  const isReceiverComplete = Boolean(
+    firstName.trim() &&
+      lastName.trim() &&
+      normalizedPhoneDigits.length === 11 &&
+      address.trim() &&
+      postalCode.replace(/\D/g, "").length >= 10
+  );
+  const isShippingComplete = Boolean(shippingMethod);
+  const isReadyToPay = Boolean(
+    isReceiverComplete &&
+      isShippingComplete &&
+      checkoutConsentAccepted &&
+      captchaVerified &&
+      cartItems.length > 0 &&
+      (financialRules.allowGuestCheckout || isUserLoggedIn)
+  );
+  const totalCartUnits = (cartItems || []).reduce(
+    (acc: number, item: any) => acc + Number(item.quantity || 1),
+    0
+  );
+
+  const handleMobileStickyAction = () => {
+    soundEngine.playClick();
+    if (isReadyToPay && checkoutFormRef.current) {
+      if (typeof checkoutFormRef.current.requestSubmit === "function") {
+        checkoutFormRef.current.requestSubmit();
+      } else {
+        checkoutFormRef.current.dispatchEvent(
+          new Event("submit", { cancelable: true, bubbles: true })
+        );
+      }
+      return;
+    }
+    finalSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
+
   return (
     <div
-      className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 font-sans select-text text-[var(--text-primary)] space-y-6"
+      className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-36 lg:pb-12 font-sans select-text text-[var(--text-primary)] space-y-6"
       dir="rtl"
     >
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 md:gap-4 border-b border-[var(--card-border)] pb-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[var(--card-border)] pb-4">
         <div>
-          <h1 className="text-sm md:text-xl sm:text-2xl font-black text-[var(--accent-blue)]">
+          <h1 className="text-base sm:text-2xl font-black text-[var(--accent-blue)]">
             🛡️ تکمیل مشخصات گیرنده و پرداخت امن
           </h1>
+          <p className="text-[11px] sm:text-xs font-bold text-[var(--text-secondary)] mt-1">
+            اطلاعات تحویل شما به‌صورت خودکار ذخیره می‌شود و پرداخت از طریق درگاه امن بانکی انجام می‌گیرد.
+          </p>
         </div>
         {financialRules.freeShippingThreshold > 0 && (
-          <div className="px-3.5 py-1.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-xs font-black">
+          <div className="px-3.5 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-black">
             {qualifiesForFreeShipping
               ? "🎉 تبریک! سفارش شما مشمول ارسال رایگان شد"
-              : `🚚 ارسال رایگان برای سفارش‌های بالای ${formatPrice(
-                  financialRules.freeShippingThreshold
-                )} ${currency}`}
+              : "🚚 ارسال رایگان بالای " + formatPrice(financialRules.freeShippingThreshold) + " " + currency}
           </div>
         )}
       </div>
+
+      {/* نوار پیشرفت ۳ مرحله‌ای تسویه حساب */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-[11px] sm:text-xs font-black">
+        <div
+          className={
+            "p-2.5 sm:p-3 rounded-2xl border flex items-center justify-center gap-1.5 text-center transition " +
+            (isReceiverComplete
+              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+              : "bg-[var(--accent-blue)]/10 border-[var(--accent-blue)]/35 text-[var(--accent-blue)]")
+          }
+        >
+          <span>{isReceiverComplete ? "✓" : "۱"}</span>
+          <span className="truncate">مشخصات و نشانی</span>
+        </div>
+        <div
+          className={
+            "p-2.5 sm:p-3 rounded-2xl border flex items-center justify-center gap-1.5 text-center transition " +
+            (isShippingComplete
+              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+              : "bg-[var(--modal-bg)] border-[var(--card-border)] text-[var(--text-secondary)]")
+          }
+        >
+          <span>{isShippingComplete ? "✓" : "۲"}</span>
+          <span className="truncate">روش ارسال</span>
+        </div>
+        <div
+          className={
+            "p-2.5 sm:p-3 rounded-2xl border flex items-center justify-center gap-1.5 text-center transition " +
+            (isReadyToPay
+              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+              : "bg-[var(--modal-bg)] border-[var(--card-border)] text-[var(--text-secondary)]")
+          }
+        >
+          <span>{isReadyToPay ? "✓" : "۳"}</span>
+          <span className="truncate">تایید و پرداخت</span>
+        </div>
+      </div>
+
+      {cartItems.length === 0 && (
+        <div className="p-4 sm:p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <div className="font-black text-sm text-[var(--text-primary)]">
+              🛒 سبد خرید شما در حال حاضر خالی است
+            </div>
+            <p className="text-[var(--text-secondary)] font-bold">
+              برای ثبت سفارش ابتدا کالاهای موردنظر خود را از کاتالوگ به سبد اضافه کنید.
+            </p>
+          </div>
+          <Link
+            href="/products"
+            onClick={() => soundEngine.playClick()}
+            className="px-4 py-2.5 rounded-2xl bg-[var(--accent-blue)] text-white font-black shadow-md hover:opacity-90 transition shrink-0"
+          >
+            مشاهده کاتالوگ کالاها ←
+          </Link>
+        </div>
+      )}
 
       {releasedInfoMsg && (
         <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-xs font-bold animate-fadeIn">
@@ -726,30 +821,32 @@ export default function CheckoutPage() {
       )}
 
       {errorMsg && (
-        <div className="p-4 rounded-2xl bg-rose-500/15 text-rose-500 text-xs font-bold animate-fadeIn">
-          ⚠️ {errorMsg}
+        <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 text-xs font-bold animate-fadeIn">
+          {"⚠️ " + errorMsg}
         </div>
       )}
 
       <form
+        ref={checkoutFormRef}
         onSubmit={handlePrimaryCheckoutClick}
-        className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6"
+        className="grid grid-cols-1 lg:grid-cols-[1fr_390px] gap-6 items-start"
       >
         <div className="space-y-5">
           <div className="p-5 sm:p-7 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-5 text-xs">
             <h2 className="font-black text-sm text-[var(--accent-blue)] border-b border-[var(--card-border)] pb-3">
               ۱. مشخصات خریدار و نشانی دقیق تحویل مرسوله
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 md:gap-4">
               <div>
                 <label className="block mb-1.5 font-bold">نام گیرنده *</label>
                 <input
                   type="text"
+                  autoComplete="given-name"
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   placeholder="نام"
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] font-bold"
                 />
               </div>
               <div>
@@ -758,11 +855,12 @@ export default function CheckoutPage() {
                 </label>
                 <input
                   type="text"
+                  autoComplete="family-name"
                   required
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   placeholder="نام خانوادگی"
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] font-bold"
                 />
               </div>
               <div>
@@ -771,6 +869,8 @@ export default function CheckoutPage() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
                   required
                   dir="ltr"
                   maxLength={11}
@@ -779,7 +879,8 @@ export default function CheckoutPage() {
                     setPhone(e.target.value);
                     setVerifiedToken("");
                   }}
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono text-center outline-none focus:border-[var(--accent-blue)]"
+                  placeholder="09123456789"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold text-center outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -788,6 +889,8 @@ export default function CheckoutPage() {
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
                   required
                   dir="ltr"
                   maxLength={10}
@@ -796,7 +899,7 @@ export default function CheckoutPage() {
                     setPostalCode(e.target.value.replace(/\D/g, ""))
                   }
                   placeholder="0000000000"
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono text-center outline-none focus:border-[var(--accent-blue)]"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold text-center outline-none focus:border-[var(--accent-blue)]"
                 />
               </div>
               <div>
@@ -804,7 +907,7 @@ export default function CheckoutPage() {
                 <select
                   value={province}
                   onChange={(e) => handleProvinceChange(e.target.value)}
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] cursor-pointer"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] cursor-pointer font-bold"
                 >
                   {provinceList.map((p) => (
                     <option key={p} value={p}>
@@ -818,7 +921,7 @@ export default function CheckoutPage() {
                 <select
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] cursor-pointer"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] cursor-pointer font-bold"
                 >
                   {cityList.map((c) => (
                     <option key={c} value={c}>
@@ -833,11 +936,12 @@ export default function CheckoutPage() {
                 </label>
                 <textarea
                   rows={3}
+                  autoComplete="street-address"
                   required
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="مثال: خیابان امیرکبیر، کوچه بهار، پلاک ۱۲، واحد ۳"
-                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] leading-relaxed"
+                  className="w-full p-3.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] outline-none focus:border-[var(--accent-blue)] leading-relaxed font-medium"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -861,10 +965,9 @@ export default function CheckoutPage() {
             </h2>
             {allowedShipping !== "both" && (
               <div className="text-[11px] px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold">
-                ⚠️{" "}
                 {allowedShipping === "tipax_only"
-                  ? "این سفارش فقط از طریق تیپاکس (پس‌کرایه) ارسال می‌شود."
-                  : "این سفارش فقط از طریق پست پیشتاز ارسال می‌شود."}
+                  ? "⚠️ این سفارش فقط از طریق تیپاکس (پس‌کرایه) ارسال می‌شود."
+                  : "⚠️ این سفارش فقط از طریق پست پیشتاز ارسال می‌شود."}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 pt-1">
@@ -888,12 +991,10 @@ export default function CheckoutPage() {
                     />
                     <span className="font-black text-sm">📦 پست پیشتاز</span>
                   </div>
-                  <div className="pr-7 font-bold text-emerald-600 text-xs">
+                  <div className="pr-7 font-bold text-emerald-600 dark:text-emerald-400 text-xs">
                     {qualifiesForFreeShipping
                       ? "رایگان (شامل طرح ارسال رایگان)"
-                      : `${formatPrice(
-                          financialRules.postShippingCost
-                        )} ${currency} — تحویل درب منزل`}
+                      : formatPrice(financialRules.postShippingCost) + " " + currency + " — تحویل درب منزل"}
                   </div>
                 </label>
               )}
@@ -917,7 +1018,7 @@ export default function CheckoutPage() {
                     />
                     <span className="font-black text-sm">🚀 ارسال با تیپاکس</span>
                   </div>
-                  <div className="pr-7 font-bold text-amber-600 text-xs">
+                  <div className="pr-7 font-bold text-amber-600 dark:text-amber-400 text-xs">
                     پس‌کرایه — بدون افزایش مبلغ فاکتور
                   </div>
                 </label>
@@ -928,17 +1029,21 @@ export default function CheckoutPage() {
               <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-[11px] font-bold space-y-1">
                 <div>💳 اطلاعات کارت رسمی جهت هماهنگی کارت‌به‌کارت:</div>
                 <div className="font-mono text-xs" dir="ltr">
-                  {financialRules.supportCardNumber}{" "}
-                  {financialRules.supportCardHolder
-                    ? `(${financialRules.supportCardHolder})`
-                    : ""}
+                  {financialRules.supportCardNumber +
+                    (financialRules.supportCardHolder
+                      ? " (" + financialRules.supportCardHolder + ")"
+                      : "")}
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        <div className="p-5 sm:p-7 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-5 text-xs h-fit">
+        <div
+          id="checkout-final-section"
+          ref={finalSectionRef}
+          className="p-5 sm:p-7 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-5 text-xs h-fit lg:sticky lg:top-24 scroll-mt-24"
+        >
           <h2 className="font-black text-sm text-[var(--accent-blue)] border-b border-[var(--card-border)] pb-3">
             ۳. صورتحساب و تایید نهایی
           </h2>
@@ -948,13 +1053,13 @@ export default function CheckoutPage() {
               {cartItems.map((item: any, idx: number) => (
                 <div
                   key={item.cartKey || item.id || idx}
-                  className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)]"
+                  className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)]"
                 >
                   {(item.image || item.image_url) && (
                     <img
                       src={item.image || item.image_url}
                       alt={item.title || ""}
-                      className="w-10 h-10 rounded-xl object-cover flex-shrink-0"
+                      className="w-11 h-11 rounded-xl object-contain bg-[var(--modal-bg)] p-1 border border-[var(--card-border)] flex-shrink-0"
                       onError={(e) => {
                         (e.target as HTMLImageElement).style.display = "none";
                       }}
@@ -966,16 +1071,10 @@ export default function CheckoutPage() {
                     </div>
                     <div className="flex items-center gap-2 mt-0.5 text-[var(--text-secondary)]">
                       <span>
-                        تعداد:{" "}
-                        <span className="font-mono font-bold">
-                          {item.quantity || 1}
-                        </span>
+                        {"تعداد: " + String(item.quantity || 1)}
                       </span>
                       {item.selectedColor && (
-                        <span>
-                          رنگ:{" "}
-                          <span className="font-bold">{item.selectedColor}</span>
-                        </span>
+                        <span>{"رنگ: " + item.selectedColor}</span>
                       )}
                     </div>
                   </div>
@@ -983,8 +1082,7 @@ export default function CheckoutPage() {
                     {formatPrice(
                       (item.discount_price || item.price || 0) *
                         (item.quantity || 1)
-                    )}{" "}
-                    ت
+                    ) + " ت"}
                   </div>
                 </div>
               ))}
@@ -1015,16 +1113,13 @@ export default function CheckoutPage() {
                     👛 پرداخت با اعتبار کیف پول شما
                   </span>
                   <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-                    موجودی قابل استفاده:{" "}
-                    <strong className="font-mono text-emerald-400">
-                      {formatPrice(walletBalance)} {currency}
-                    </strong>
+                    {"موجودی قابل استفاده: " + formatPrice(walletBalance) + " " + currency}
                   </span>
                 </div>
               </div>
               {useWallet && walletDeduction > 0 && (
                 <span className="px-2.5 py-1 rounded-xl bg-emerald-500 text-slate-950 font-mono font-black text-[10px] shrink-0">
-                  -{formatPrice(walletDeduction)} ت
+                  {"-" + formatPrice(walletDeduction) + " ت"}
                 </span>
               )}
             </label>
@@ -1049,7 +1144,7 @@ export default function CheckoutPage() {
                     {appliedCoupon.code}
                   </span>
                   <span className="text-[10px] sm:text-[11px] text-emerald-600 font-bold truncate min-w-0">
-                    ({formatPrice(discountAmount)} ت کسر شد)
+                    {"(" + formatPrice(discountAmount) + " ت کسر شد)"}
                   </span>
                 </div>
                 <button
@@ -1104,43 +1199,44 @@ export default function CheckoutPage() {
             <div className="flex justify-between">
               <span>مجموع اقلام:</span>
               <span className="font-mono">
-                {formatPrice(totalPrice)} {currency}
+                {formatPrice(totalPrice) + " " + currency}
               </span>
             </div>
             {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-500 font-bold">
                 <span>تخفیف کوپن:</span>
                 <span className="font-mono">
-                  - {formatPrice(discountAmount)} {currency}
+                  {"- " + formatPrice(discountAmount) + " " + currency}
                 </span>
               </div>
             )}
             {vatAmount > 0 && (
               <div className="flex justify-between text-slate-500 text-[10px]">
                 <span>
-                  مالیات بر ارزش افزوده ({financialRules.vatPercent}٪):
+                  {"مالیات بر ارزش افزوده (" + financialRules.vatPercent + "٪):"}
                 </span>
                 <span className="font-mono">
-                  + {formatPrice(vatAmount)} {currency}
+                  {"+ " + formatPrice(vatAmount) + " " + currency}
                 </span>
               </div>
             )}
             <div className="flex justify-between">
               <span>
-                هزینه ارسال (
-                {shippingMethod === "post"
-                  ? "پست"
-                  : shippingMethod === "tipax"
-                  ? "تیپاکس"
-                  : "انتخاب نشده"}
-                ):
+                {"هزینه ارسال (" +
+                  (shippingMethod === "post"
+                    ? "پست"
+                    : shippingMethod === "tipax"
+                    ? "تیپاکس"
+                    : "انتخاب نشده") +
+                  "):"}
               </span>
               <span
-                className={`font-mono ${
-                  shippingMethod === "tipax"
+                className={
+                  "font-mono " +
+                  (shippingMethod === "tipax"
                     ? "text-amber-500"
-                    : "text-emerald-500"
-                }`}
+                    : "text-emerald-500")
+                }
               >
                 {!shippingMethod
                   ? "---"
@@ -1155,7 +1251,7 @@ export default function CheckoutPage() {
               <div className="flex justify-between text-emerald-500 font-black">
                 <span>👛 کسر از اعتبار کیف پول:</span>
                 <span className="font-mono">
-                  - {formatPrice(walletDeduction)} {currency}
+                  {"- " + formatPrice(walletDeduction) + " " + currency}
                 </span>
               </div>
             )}
@@ -1168,7 +1264,7 @@ export default function CheckoutPage() {
               <span className="font-mono font-black text-[var(--accent-blue)]">
                 {grandTotal === 0
                   ? "۰ تومان (تسویه با کیف پول)"
-                  : `${formatPrice(grandTotal)} ${currency}`}
+                  : formatPrice(grandTotal) + " " + currency}
               </span>
             </div>
           </div>
@@ -1182,18 +1278,30 @@ export default function CheckoutPage() {
               className="mt-0.5 w-4 h-4 accent-[var(--accent-blue)] cursor-pointer shrink-0"
             />
             <span>
-              <Link href="/terms" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+              <Link
+                href="/terms"
+                target="_blank"
+                className="text-[var(--accent-blue)] font-bold underline"
+              >
                 قوانین سایت
               </Link>
               ،{" "}
-              <Link href="/privacy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+              <Link
+                href="/privacy"
+                target="_blank"
+                className="text-[var(--accent-blue)] font-bold underline"
+              >
                 حریم خصوصی
-              </Link>{" "}
-              و{" "}
-              <Link href="/refund-policy" target="_blank" className="text-[var(--accent-blue)] font-bold underline">
+              </Link>
+              {" "}و{" "}
+              <Link
+                href="/refund-policy"
+                target="_blank"
+                className="text-[var(--accent-blue)] font-bold underline"
+              >
                 سیاست بازگشت وجه
-              </Link>{" "}
-              را مطالعه کرده و می‌پذیرم، و تایید می‌کنم حداقل ۱۸ سال تمام سن دارم.
+              </Link>
+              {" "}را مطالعه کرده و می‌پذیرم، و تایید می‌کنم حداقل ۱۸ سال تمام سن دارم.
             </span>
           </label>
 
@@ -1217,18 +1325,68 @@ export default function CheckoutPage() {
         </div>
       </form>
 
+      {/* نوار پرداخت چسبان موبایل (دقیقاً بالای MobileBottomNav بدون همپوشانی) */}
+      {cartItems.length > 0 && !otpModalOpen && (
+        <div
+          className="lg:hidden fixed inset-x-0 z-40 px-3 py-2.5 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:bottom-0 md:pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))]"
+          style={{
+            background: "var(--glass-bg-strong)",
+            backdropFilter: "blur(24px) saturate(200%)",
+            WebkitBackdropFilter: "blur(24px) saturate(200%)",
+            borderTop: "1px solid var(--glass-border)",
+            boxShadow: "0 -6px 28px var(--accent-glow)",
+          }}
+        >
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold text-[var(--text-secondary)] block">
+                {"مبلغ قابل پرداخت (" + totalCartUnits.toLocaleString("fa-IR") + " کالا)"}
+              </span>
+              <span className="font-mono text-base font-black text-[var(--accent-blue)] truncate block">
+                {grandTotal === 0
+                  ? "۰ تومان (کیف پول)"
+                  : formatPrice(grandTotal) + " " + currency}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleMobileStickyAction}
+              disabled={submitting || isOtpRequestLocked}
+              className="px-5 h-11 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-black shadow-lg cursor-pointer active:scale-[0.98] transition disabled:opacity-50 shrink-0"
+            >
+              {submitting
+                ? "در حال پردازش..."
+                : isReadyToPay
+                ? "پرداخت امن ←"
+                : "تکمیل و پرداخت ↓"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {otpModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تایید کد پیامکی"
+          className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn"
           onClick={() => setOtpModalOpen(false)}
         >
           <form
             onSubmit={handleVerifyOtpAndPay}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-md w-full p-6 sm:p-8 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-2xl space-y-5 text-center text-xs"
+            className="relative max-w-md w-full p-6 sm:p-8 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-2xl space-y-5 text-center text-xs"
           >
-            <p className="font-bold text-sm">
-              کد تایید ارسال‌شده به {phone} را وارد کنید
+            <button
+              type="button"
+              onClick={() => setOtpModalOpen(false)}
+              aria-label="بستن پنجره تایید"
+              className="absolute top-4 left-4 w-8 h-8 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] flex items-center justify-center text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              ✕
+            </button>
+            <p className="font-black text-sm pt-2">
+              {"کد تایید ارسال‌شده به " + phone + " را وارد کنید"}
             </p>
             <input
               type="text"
@@ -1249,7 +1407,7 @@ export default function CheckoutPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-4 rounded-2xl bg-emerald-600 text-white font-black text-xs shadow-xl cursor-pointer disabled:opacity-50"
+              className="w-full py-4 rounded-2xl bg-emerald-600 hover:opacity-95 text-white font-black text-xs shadow-xl cursor-pointer disabled:opacity-50 transition"
             >
               {submitting ? "در حال انتقال..." : "✓ تایید کد و ادامه"}
             </button>

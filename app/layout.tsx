@@ -25,19 +25,6 @@ export const viewport: Viewport = {
   themeColor: "#0284c7",
 };
 
-const GOOGLE_FONT_MAP: Record<string, string> = {
-  Vazirmatn: "",
-  YekanBakh: "",
-  IRANSans: "",
-  IRANSansX: "",
-  Dana: "",
-  Yekan: "",
-  Peyda: "",
-  Shabnam: "",
-  Samim: "",
-  Inter: "",
-};
-
 async function getSiteStyles() {
   try {
     const { data } = await supabaseAdmin
@@ -156,8 +143,6 @@ export default async function RootLayout({
   const fontFamily = styles?.font_family || "Vazirmatn";
   const borderRadius = styles?.border_radius || "1.5rem";
   const customCss = styles?.custom_css || "";
-  const googleFontUrl =
-    GOOGLE_FONT_MAP[fontFamily] || GOOGLE_FONT_MAP["Vazirmatn"];
 
   const cssVars = [
     "--accent-blue: " + primaryColor + ";",
@@ -176,17 +161,6 @@ export default async function RootLayout({
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
-        {googleFontUrl && (
-          <link rel="preconnect" href="https://fonts.googleapis.com" />
-        )}
-        {googleFontUrl && (
-          <link
-            rel="preconnect"
-            href="https://fonts.gstatic.com"
-            crossOrigin="anonymous"
-          />
-        )}
-        {googleFontUrl && <link href={googleFontUrl} rel="stylesheet" />}
         <style
           id="axon-live-custom-css"
           dangerouslySetInnerHTML={{ __html: inlineStyle }}

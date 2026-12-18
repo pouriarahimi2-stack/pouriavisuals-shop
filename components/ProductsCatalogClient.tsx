@@ -4,7 +4,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Search, Check, RotateCcw } from "lucide-react";
+import { Search, Check, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -35,6 +35,21 @@ export default function ProductsCatalogClient({
   >("newest");
   const [minPrice, setMinPrice] = useState<number | "">("");
   const [maxPrice, setMaxPrice] = useState<number | "">("");
+  const [mobileFilterSheetOpen, setMobileFilterSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileFilterSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileFilterSheetOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileFilterSheetOpen]);
 
   useEffect(() => {
     if (Array.isArray(initialProducts) && initialProducts.length > 0) {
@@ -196,6 +211,12 @@ export default function ProductsCatalogClient({
       sortBy !== "newest"
   );
 
+  const activeFilterCount =
+    (selectedCategory !== "all" ? 1 : 0) +
+    (onlyAvailable ? 1 : 0) +
+    (onlyDiscounted ? 1 : 0) +
+    (minPrice !== "" || maxPrice !== "" ? 1 : 0);
+
   return (
     <div
       className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] p-4 sm:p-6 lg:p-12 font-sans select-text"
@@ -260,8 +281,258 @@ export default function ProductsCatalogClient({
           </div>
         </div>
 
-        {/* پنل فیلتراسیون چندبعدی */}
-        <div className="p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-md space-y-4 text-xs">
+        {/* نوار سریع دسته‌بندی و فیلتر موبایل (بدون شلوغی عمودی بالای کارت‌ها) */}
+        <div className="md:hidden space-y-3 text-xs">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none max-w-full">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setSelectedCategory("all");
+              }}
+              className={
+                "px-3.5 py-2 rounded-full font-black whitespace-nowrap shrink-0 transition cursor-pointer border " +
+                (selectedCategory === "all"
+                  ? "bg-[var(--accent-blue)] text-white border-[var(--accent-blue)] shadow-sm"
+                  : "bg-[var(--modal-bg)] text-[var(--text-secondary)] border-[var(--card-border)]")
+              }
+            >
+              {"همه (" + products.length.toLocaleString("fa-IR") + ")"}
+            </button>
+            {Object.entries(categories).map(([catName, count]) => (
+              <button
+                key={catName}
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSelectedCategory(catName);
+                }}
+                className={
+                  "px-3.5 py-2 rounded-full font-black whitespace-nowrap shrink-0 transition cursor-pointer border " +
+                  (selectedCategory === catName
+                    ? "bg-[var(--accent-blue)] text-white border-[var(--accent-blue)] shadow-sm"
+                    : "bg-[var(--modal-bg)] text-[var(--text-secondary)] border-[var(--card-border)]")
+                }
+              >
+                {catName + " (" + Number(count).toLocaleString("fa-IR") + ")"}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setMobileFilterSheetOpen(true);
+              }}
+              className="flex-1 h-11 px-3.5 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] font-black text-[var(--text-primary)] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition"
+            >
+              <SlidersHorizontal size={15} className="text-[var(--accent-blue)]" />
+              <span>فیلتر پیشرفته</span>
+              {activeFilterCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[var(--accent-blue)] text-white text-[10px] font-mono">
+                  {activeFilterCount.toLocaleString("fa-IR")}
+                </span>
+              )}
+            </button>
+
+            <select
+              value={sortBy}
+              onChange={(e: any) => setSortBy(e.target.value)}
+              aria-label="مرتب‌سازی محصولات"
+              className="flex-1 h-11 bg-[var(--modal-bg)] border border-[var(--card-border)] rounded-2xl px-3 text-xs font-black cursor-pointer outline-none text-[var(--text-primary)]"
+            >
+              <option value="newest">جدیدترین</option>
+              <option value="price_asc">ارزان‌ترین</option>
+              <option value="price_desc">گران‌ترین</option>
+              <option value="discount">بیشترین تخفیف</option>
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                aria-label="حذف تمام فیلترها"
+                className="w-11 h-11 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <RotateCcw size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* کشوی فیلتر لمسی موبایل (Bottom Sheet) */}
+        {mobileFilterSheetOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="فیلترهای کاتالوگ"
+            className="md:hidden fixed inset-0 z-[180] flex flex-col justify-end"
+            dir="rtl"
+          >
+            <div
+              className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+              onClick={() => setMobileFilterSheetOpen(false)}
+            />
+            <div className="relative w-full max-h-[85dvh] rounded-t-[2rem] bg-[var(--modal-bg)] border-t border-[var(--card-border)] shadow-2xl flex flex-col overflow-hidden text-xs">
+              <div className="w-full flex justify-center pt-3">
+                <div className="w-12 h-1.5 rounded-full bg-[var(--card-border)]" />
+              </div>
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--card-border)]">
+                <span className="font-black text-sm text-[var(--text-primary)]">
+                  فیلترهای کاتالوگ
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileFilterSheetOpen(false)}
+                  aria-label="بستن فیلترها"
+                  className="w-9 h-9 rounded-full bg-[var(--input-bg)] border border-[var(--card-border)] flex items-center justify-center text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black text-[var(--text-secondary)] block">
+                    وضعیت کالا:
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setOnlyAvailable(!onlyAvailable);
+                      }}
+                      className={
+                        "p-3 rounded-2xl font-black flex items-center justify-center gap-1.5 transition cursor-pointer border " +
+                        (onlyAvailable
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-[var(--input-bg)] text-[var(--text-secondary)] border-[var(--card-border)]")
+                      }
+                    >
+                      <Check size={14} />
+                      <span>فقط موجودها</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setOnlyDiscounted(!onlyDiscounted);
+                      }}
+                      className={
+                        "p-3 rounded-2xl font-black flex items-center justify-center gap-1.5 transition cursor-pointer border " +
+                        (onlyDiscounted
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-[var(--input-bg)] text-[var(--text-secondary)] border-[var(--card-border)]")
+                      }
+                    >
+                      <Check size={14} />
+                      <span>فقط تخفیف‌دار</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black text-[var(--text-secondary)] block">
+                    محدوده قیمت (تومان):
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      placeholder="از قیمت"
+                      value={minPrice}
+                      onChange={(e) =>
+                        setMinPrice(e.target.value ? Number(e.target.value) : "")
+                      }
+                      className="w-1/2 p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono text-center text-xs outline-none focus:border-[var(--accent-blue)]"
+                    />
+                    <span className="text-[var(--text-secondary)] font-bold">-</span>
+                    <input
+                      type="number"
+                      placeholder="تا قیمت"
+                      value={maxPrice}
+                      onChange={(e) =>
+                        setMaxPrice(e.target.value ? Number(e.target.value) : "")
+                      }
+                      className="w-1/2 p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono text-center text-xs outline-none focus:border-[var(--accent-blue)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black text-[var(--text-secondary)] block">
+                    دسته‌بندی:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSelectedCategory("all");
+                      }}
+                      className={
+                        "px-3 py-2 rounded-xl font-bold transition cursor-pointer " +
+                        (selectedCategory === "all"
+                          ? "bg-[var(--accent-blue)] text-white"
+                          : "bg-[var(--input-bg)] text-[var(--text-secondary)]")
+                      }
+                    >
+                      {"همه کالاها (" + products.length + ")"}
+                    </button>
+                    {Object.entries(categories).map(([catName, count]) => (
+                      <button
+                        key={catName}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setSelectedCategory(catName);
+                        }}
+                        className={
+                          "px-3 py-2 rounded-xl font-bold transition cursor-pointer " +
+                          (selectedCategory === catName
+                            ? "bg-[var(--accent-blue)] text-white"
+                            : "bg-[var(--input-bg)] text-[var(--text-secondary)]")
+                        }
+                      >
+                        {catName + " (" + count + ")"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] border-t border-[var(--card-border)] flex items-center gap-2.5 bg-[var(--modal-bg)]">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetAllFilters();
+                      setMobileFilterSheetOpen(false);
+                    }}
+                    className="px-4 h-12 rounded-2xl bg-rose-500/15 text-rose-500 font-black cursor-pointer shrink-0"
+                  >
+                    پاکسازی
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setMobileFilterSheetOpen(false);
+                  }}
+                  className="flex-1 h-12 rounded-2xl bg-[var(--accent-blue)] text-white font-black text-xs shadow-lg cursor-pointer"
+                >
+                  {"مشاهده " + filteredProducts.length.toLocaleString("fa-IR") + " کالا"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* پنل فیلتراسیون چندبعدی — دسکتاپ */}
+        <div className="hidden md:block p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-md space-y-4 text-xs">
           <div className="space-y-1.5">
             <span className="text-[11px] font-bold text-[var(--text-secondary)] block">
               دسته‌بندی محصول:
@@ -273,13 +544,14 @@ export default function ProductsCatalogClient({
                   soundEngine.playClick();
                   setSelectedCategory("all");
                 }}
-                className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                  selectedCategory === "all"
+                className={
+                  "px-3 py-1.5 rounded-xl font-bold transition cursor-pointer " +
+                  (selectedCategory === "all"
                     ? "bg-[var(--accent-blue)] text-white shadow"
-                    : "bg-[var(--input-bg)] text-[var(--text-secondary)]"
-                }`}
+                    : "bg-[var(--input-bg)] text-[var(--text-secondary)]")
+                }
               >
-                همه کالاها ({products.length})
+                {"همه کالاها (" + products.length + ")"}
               </button>
               {Object.entries(categories).map(([catName, count]) => (
                 <button
@@ -289,13 +561,14 @@ export default function ProductsCatalogClient({
                     soundEngine.playClick();
                     setSelectedCategory(catName);
                   }}
-                  className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
-                    selectedCategory === catName
+                  className={
+                    "px-3 py-1.5 rounded-xl font-bold transition cursor-pointer " +
+                    (selectedCategory === catName
                       ? "bg-[var(--accent-blue)] text-white shadow"
-                      : "bg-[var(--input-bg)] text-[var(--text-secondary)]"
-                  }`}
+                      : "bg-[var(--input-bg)] text-[var(--text-secondary)]")
+                  }
                 >
-                  {catName} ({count})
+                  {catName + " (" + count + ")"}
                 </button>
               ))}
             </div>
@@ -309,11 +582,12 @@ export default function ProductsCatalogClient({
                   soundEngine.playClick();
                   setOnlyAvailable(!onlyAvailable);
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  onlyAvailable
+                className={
+                  "px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer " +
+                  (onlyAvailable
                     ? "bg-emerald-600 text-white shadow"
-                    : "bg-[var(--input-bg)] text-[var(--text-secondary)] border border-[var(--card-border)]"
-                }`}
+                    : "bg-[var(--input-bg)] text-[var(--text-secondary)] border border-[var(--card-border)]")
+                }
               >
                 <Check
                   size={14}
@@ -328,11 +602,12 @@ export default function ProductsCatalogClient({
                   soundEngine.playClick();
                   setOnlyDiscounted(!onlyDiscounted);
                 }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-                  onlyDiscounted
+                className={
+                  "px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer " +
+                  (onlyDiscounted
                     ? "bg-rose-600 text-white shadow"
-                    : "bg-[var(--input-bg)] text-[var(--text-secondary)] border border-[var(--card-border)]"
-                }`}
+                    : "bg-[var(--input-bg)] text-[var(--text-secondary)] border border-[var(--card-border)]")
+                }
               >
                 <Check
                   size={14}
@@ -390,7 +665,6 @@ export default function ProductsCatalogClient({
             </div>
           </div>
         </div>
-
         {/* گرید کالاها */}
         <div>
           {loading ? (

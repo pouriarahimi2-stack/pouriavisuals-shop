@@ -8,14 +8,50 @@ interface EnamadBadgeProps {
   className?: string;
 }
 
-const ENAMAD_CODE = "RqxtofLwJnKsvqQACWz1mvYVVKykOrtD";
-const ENAMAD_HREF =
-  "https://trustseal.enamad.ir/?id=7434404&Code=RqxtofLwJnKsvqQACWz1mvYVVKykOrtD";
-const ENAMAD_LOGO =
-  "https://trustseal.enamad.ir/logo.aspx?id=7434404&Code=RqxtofLwJnKsvqQACWz1mvYVVKykOrtD";
+const DEFAULT_ENAMAD_ID = "7434404";
+const DEFAULT_ENAMAD_CODE = "RqxtofLwJnKsvqQACWz1mvYVVKykOrtD";
 
-export default function EnamadBadge({ className = "" }: EnamadBadgeProps) {
+function resolveEnamadParams(codeProp?: string, linkProp?: string) {
+  let resolvedId = DEFAULT_ENAMAD_ID;
+  let resolvedCode = DEFAULT_ENAMAD_CODE;
+
+  const cleanLink = String(linkProp || "").trim();
+  if (cleanLink.startsWith("https://trustseal.enamad.ir/")) {
+    try {
+      const parsed = new URL(cleanLink);
+      const urlId = (parsed.searchParams.get("id") || "").trim();
+      const urlCode = (parsed.searchParams.get("Code") || parsed.searchParams.get("code") || "").trim();
+      if (/^\d{3,12}$/.test(urlId)) resolvedId = urlId;
+      if (/^[A-Za-z0-9_-]{8,80}$/.test(urlCode)) resolvedCode = urlCode;
+    } catch {}
+  }
+
+  const cleanProp = String(codeProp || "").trim();
+  if (cleanProp) {
+    if (/^\d{3,12}$/.test(cleanProp) && !cleanLink) {
+      resolvedId = cleanProp;
+    } else if (/^[A-Za-z0-9_-]{12,80}$/.test(cleanProp) && !cleanLink) {
+      resolvedCode = cleanProp;
+    }
+  }
+
+  const href =
+    "https://trustseal.enamad.ir/?id=" +
+    encodeURIComponent(resolvedId) +
+    "&Code=" +
+    encodeURIComponent(resolvedCode);
+  const logoSrc =
+    "/api/enamad/logo?id=" +
+    encodeURIComponent(resolvedId) +
+    "&code=" +
+    encodeURIComponent(resolvedCode);
+
+  return { resolvedCode, href, logoSrc };
+}
+
+export default function EnamadBadge({ code, link, className = "" }: EnamadBadgeProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const { resolvedCode, href, logoSrc } = resolveEnamadParams(code, link);
 
   return (
     <div className={"inline-flex items-center justify-center " + className}>
@@ -23,14 +59,14 @@ export default function EnamadBadge({ className = "" }: EnamadBadgeProps) {
         referrerPolicy="origin"
         target="_blank"
         rel="noopener noreferrer"
-        href={ENAMAD_HREF}
+        href={href}
         aria-label="استعلام نماد اعتماد الکترونیکی آکسون کور"
         className="inline-flex items-center justify-center"
       >
         {!imgFailed ? (
           <img
             referrerPolicy="origin"
-            src={ENAMAD_LOGO}
+            src={logoSrc}
             alt="نماد اعتماد الکترونیکی آکسون کور"
             loading="lazy"
             decoding="async"
@@ -38,7 +74,7 @@ export default function EnamadBadge({ className = "" }: EnamadBadgeProps) {
             height={88}
             style={{ cursor: "pointer" }}
             onError={() => setImgFailed(true)}
-            {...({ code: ENAMAD_CODE } as any)}
+            {...({ code: resolvedCode } as any)}
           />
         ) : (
           <span className="inline-flex flex-col items-center justify-center px-3 py-2 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-[10px] font-black text-sky-500 leading-tight text-center">

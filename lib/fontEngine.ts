@@ -16,18 +16,13 @@ export interface CustomFontItem {
 
 export const PRESET_FONT_STYLESHEETS: Record<string, string> = {
   Vazirmatn: "",
-  YekanBakh:
-    "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css",
-  IRANSansX:
-    "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css",
-  Dana: "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css",
-  Shabnam:
-    "https://cdn.jsdelivr.net/gh/rastikerdar/shabnam-font@v5.0.1/dist/font-face.css",
-  Peyda: "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css",
-  Samim:
-    "https://cdn.jsdelivr.net/gh/rastikerdar/samim-font@v4.0.5/dist/font-face.css",
-  Inter:
-    "https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap",
+  YekanBakh: "",
+  IRANSansX: "",
+  Dana: "",
+  Shabnam: "",
+  Peyda: "",
+  Samim: "",
+  Inter: "",
 };
 
 export const PRESET_FONTS: CustomFontItem[] = [

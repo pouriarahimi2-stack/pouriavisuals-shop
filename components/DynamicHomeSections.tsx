@@ -269,7 +269,7 @@ export default function DynamicHomeSections({
 
   return (
     <div
-      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-6 sm:space-y-8 pb-32 md:pb-16 font-sans select-text"
+      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-6 sm:space-y-8 pb-2 md:pb-10 font-sans select-text"
       dir="rtl"
     >
       <section className="pt-2 sm:pt-3">

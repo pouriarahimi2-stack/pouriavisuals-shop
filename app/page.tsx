@@ -153,7 +153,7 @@ export default async function HomePage() {
 
   return (
     <div
-      className="font-sans select-text text-[var(--text-primary)] space-y-12 pb-36 sm:pb-28 md:pb-8"
+      className="font-sans select-text text-[var(--text-primary)] space-y-6 md:space-y-10 pb-2 md:pb-8"
       dir="rtl"
     >
       <script

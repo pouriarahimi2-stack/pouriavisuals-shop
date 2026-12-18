@@ -234,7 +234,7 @@ export default function Footer() {
               <div
                 className={
                   showFooterLogoBox
-                    ? "p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-[var(--card-border)] flex items-center justify-center overflow-hidden shrink-0 shadow-md"
+                    ? "flex items-center justify-center overflow-hidden shrink-0 bg-transparent"
                     : "flex items-center justify-center shrink-0"
                 }
               >
@@ -436,7 +436,7 @@ export default function Footer() {
 
   return (
     <footer
-      className="mt-16 border-t border-[var(--card-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] font-sans select-text pb-24 lg:pb-10 transition-colors duration-300"
+      className="mt-6 md:mt-14 border-t border-[var(--card-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] font-sans select-text pb-40 md:pb-24 lg:pb-10 transition-colors duration-300"
       dir="rtl"
     >
       <div className={"max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 " + pyClass}>

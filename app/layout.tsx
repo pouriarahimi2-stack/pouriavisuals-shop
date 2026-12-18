@@ -183,7 +183,7 @@ export default async function RootLayout({
           <SiteInfoProvider>
             <AnnouncementBar />
             <LayoutShell>
-              <div className="pb-20 md:pb-0">{children}</div>
+              <div className="pb-0">{children}</div>
             </LayoutShell>
             <LiveStoreSyncGuard />
           </SiteInfoProvider>

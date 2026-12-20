@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import { canRoleWriteModule } from "@/lib/roleWriteFirewall";
@@ -289,7 +290,7 @@ export default function AdminRolesPage() {
   };
 
   const handleDeleteAdmin = async (id: string, name: string) => {
-    if (!confirm("آیا از حذف کامل حساب زیرمجموعه «" + name + "» اطمینان دارید؟"))
+    if (!(await adminConfirm("آیا از حذف کامل حساب زیرمجموعه «" + name + "» اطمینان دارید؟")))
       return;
     soundEngine.playClick();
     try {

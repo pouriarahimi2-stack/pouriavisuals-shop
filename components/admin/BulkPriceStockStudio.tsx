@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/admin/BulkPriceStockStudio.tsx
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { fetchProductsCached, invalidateProductsCache } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 
@@ -83,7 +84,7 @@ export default function BulkPriceStockStudio() {
         ? `آیا از تنظیم موجودی انبار روی ${stockValue} عدد برای «${targetLabel}» اطمینان دارید؟`
         : `آیا از حذف قیمت‌های تخفیف‌خورده و بازگشت به قیمت پایه برای «${targetLabel}» اطمینان دارید؟`;
 
-    if (!confirm(confirmMsg)) return;
+    if (!(await adminConfirm(confirmMsg))) return;
 
     setProcessing(true);
     setFeedback(null);

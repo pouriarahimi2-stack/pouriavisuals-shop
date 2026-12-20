@@ -1,6 +1,7 @@
 "use client";
 // File Path: app/admin/coupons/page.tsx
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { adminAlert, adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 
@@ -597,14 +598,14 @@ export default function AdminCouponsPage() {
     const targetPhones = activePhoneList;
 
     if (targetPhones.length === 0) {
-      alert("هیچ شماره موبایلی برای ارسال در لیست وجود ندارد. لطفاً فیلتر را تغییر دهید.");
+      adminAlert("هیچ شماره موبایلی برای ارسال در لیست وجود ندارد. لطفاً فیلتر را تغییر دهید.");
       return;
     }
 
     if (
-      !confirm(
+      !(await adminConfirm(
         `آیا مایلید کد تخفیف «${c.code}» به صورت کمپین پیامکی به ${targetPhones.length} شماره‌ی تایید شده در لیست ارسال شود؟`
-      )
+      ))
     ) {
       return;
     }
@@ -658,7 +659,7 @@ export default function AdminCouponsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("آیا از حذف این کد تخفیف اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این کد تخفیف اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/admin/coupons?id=" + encodeURIComponent(id), {
@@ -683,7 +684,7 @@ export default function AdminCouponsPage() {
         : Number(form.discount_amount);
 
     if (!form.code.trim() || isNaN(numericVal) || numericVal <= 0) {
-      alert("لطفاً کد تخفیف و مقدار معتبر وارد نمایید.");
+      adminAlert("لطفاً کد تخفیف و مقدار معتبر وارد نمایید.");
       return;
     }
 
@@ -725,10 +726,10 @@ export default function AdminCouponsPage() {
         fetchCouponsAndCatalog();
         window.dispatchEvent(new CustomEvent("coupons_updated"));
       } else {
-        alert(json.message || "خطا در ذخیره‌سازی کوپن.");
+        adminAlert(json.message || "خطا در ذخیره‌سازی کوپن.");
       }
     } catch {
-      alert("خطا در ارتباط با سرور.");
+      adminAlert("خطا در ارتباط با سرور.");
     }
   };
 

@@ -2,6 +2,7 @@
 "use client";
 
 import React, {useState, useEffect, useCallback, useRef } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { soundEngine } from "@/lib/soundEngine";
@@ -218,7 +219,7 @@ export default function AdminMonitoringPage() {
     const confirmMsg = resetAll
       ? "آیا از پاکسازی کامل تاریخچه رویدادها و صفر کردن تمام شمارنده‌های آماری زیرمجموعه‌ها اطمینان دارید؟"
       : "آیا از پاکسازی تاریخچه ریز فعالیت‌ها اطمینان دارید؟";
-    if (!confirm(confirmMsg)) return;
+    if (!(await adminConfirm(confirmMsg))) return;
 
     soundEngine.playClick();
     const res = await fetch("/api/admin/monitoring", {

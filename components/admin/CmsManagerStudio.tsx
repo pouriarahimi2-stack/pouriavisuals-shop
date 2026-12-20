@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 
 export default function CmsManagerStudio() {
@@ -38,7 +39,7 @@ export default function CmsManagerStudio() {
   };
 
   const handleDeletePage = async (slug: string) => {
-    if (!confirm(`آیا از حذف کامل صفحه (${slug}) مطمئن هستید؟`)) return;
+    if (!(await adminConfirm(`آیا از حذف کامل صفحه (${slug}) مطمئن هستید؟`))) return;
     soundEngine.playClick();
     try {
       const res = await fetch(`/api/pages?slug=${slug}`, { method: "DELETE" });

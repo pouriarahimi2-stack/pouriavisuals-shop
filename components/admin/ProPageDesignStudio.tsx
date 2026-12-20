@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/admin/ProPageDesignStudio.tsx
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchThemeBuilderResponseCached, invalidateThemeBuilderCache } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 import { CustomPageSection } from "@/components/LivePageSectionsRenderer";
 import MediaUploadModal from "@/components/admin/MediaUploadModal";
@@ -112,7 +113,7 @@ export default function ProPageDesignStudio() {
   const loadSectionsAndCategories = useCallback(async () => {
     try {
       const [tbRes, catRes] = await Promise.all([
-        fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
+        fetchThemeBuilderResponseCached().catch(() => null),
         fetch("/api/categories?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
       ]);
 
@@ -215,6 +216,7 @@ export default function ProPageDesignStudio() {
       const tbJson = await tbRes.json().catch(() => ({}));
       const prevConfig = tbJson?.config || {};
 
+      invalidateThemeBuilderCache();
       const res = await fetch("/api/theme-builder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

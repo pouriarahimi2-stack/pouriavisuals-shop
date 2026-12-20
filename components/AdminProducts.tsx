@@ -2,6 +2,7 @@
 "use client";
 
 import TelegramImporterModal from "@/components/admin/TelegramImporterModal";
+import { adminAlert } from "@/lib/adminDialog";
 import { fetchProductsCached, invalidateProductsCache } from "@/lib/clientFetchCache";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { soundEngine } from "@/lib/soundEngine";
@@ -669,9 +670,9 @@ export function AdminProducts(_props: any = {}) {
         fetchCatalog();
         setRenameOld("");
         setRenameNew("");
-      } else alert(j.message);
+      } else adminAlert(j.message);
     } catch {
-      alert("خطای سرور.");
+      adminAlert("خطای سرور.");
     } finally {
       setRenaming(false);
     }
@@ -1118,7 +1119,7 @@ export function AdminProducts(_props: any = {}) {
                   )}
                   <div className="flex gap-3">
                     <div className="flex-shrink-0">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={p.image || "/placeholder.png"}
                         className="w-16 h-16 rounded-2xl object-contain border bg-white p-1"
                         alt={p.title}
@@ -1129,7 +1130,7 @@ export function AdminProducts(_props: any = {}) {
                             .filter(isRealUrl)
                             .slice(1, 4)
                             .map((u, i) => (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 key={i}
                                 src={u}
                                 className="w-4 h-4 rounded object-contain border bg-white"
@@ -1850,7 +1851,7 @@ export function AdminProducts(_props: any = {}) {
                           .filter(isRealUrl)
                           .map((url, i) => (
                             <div key={i} className="relative group">
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={url}
                                 className={`w-full aspect-square object-contain rounded-2xl border-2 bg-white p-1 cursor-pointer transition-all ${
                                   editForm.image === url
@@ -2290,7 +2291,7 @@ export function AdminProducts(_props: any = {}) {
                             >
                               <td className="p-2">
                                 {imagePreviewMap[r.photo] ? (
-                                  <img
+                                  <img loading="lazy" decoding="async"
                                     src={imagePreviewMap[r.photo]}
                                     className="w-10 h-10 rounded-lg object-contain border bg-white"
                                     alt=""

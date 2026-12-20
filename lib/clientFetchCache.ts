@@ -439,3 +439,50 @@ export async function fetchProductsCached(options?: {
   });
   return p;
 }
+
+// ─── Package 7: Deduplicate simultaneous /api/theme-builder calls in admin studios ───
+const DEFAULT_THEME_BUILDER_TTL_MS = 3000;
+let themeBuilderCache: { ts: number; ok: boolean; status: number; data: Record<string, any> } | null = null;
+let themeBuilderInFlight: Promise<{ ok: boolean; status: number; data: Record<string, any> }> | null = null;
+
+export function invalidateThemeBuilderCache(): void {
+  themeBuilderCache = null;
+  themeBuilderInFlight = null;
+}
+
+export async function fetchThemeBuilderResponseCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<{ ok: boolean; status: number; json: () => Promise<any> }> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_THEME_BUILDER_TTL_MS;
+
+  if (!force && themeBuilderCache && Date.now() - themeBuilderCache.ts < ttlMs) {
+    const snap = themeBuilderCache;
+    return { ok: snap.ok, status: snap.status, json: async () => snap.data };
+  }
+  if (!force && themeBuilderInFlight) {
+    const snap = await themeBuilderInFlight;
+    return { ok: snap.ok, status: snap.status, json: async () => snap.data };
+  }
+
+  const run = async () => {
+    try {
+      const res = await fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+      const entry = { ts: Date.now(), ok: res.ok, status: res.status, data };
+      if (res.ok) themeBuilderCache = entry;
+      return entry;
+    } catch {
+      return { ts: Date.now(), ok: false, status: 500, data: {} };
+    }
+  };
+
+  const reqP = run();
+  themeBuilderInFlight = reqP;
+  reqP.finally(() => {
+    if (themeBuilderInFlight === reqP) themeBuilderInFlight = null;
+  });
+  const snap = await reqP;
+  return { ok: snap.ok, status: snap.status, json: async () => snap.data };
+}

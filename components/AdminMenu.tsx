@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 
@@ -400,7 +401,7 @@ export function AdminMenu() {
   };
 
   const handleDeleteCategory = async (id: string) => {
-    if (!confirm("آیا از حذف این دسته‌بندی اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این دسته‌بندی اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/categories?id=" + encodeURIComponent(id), {

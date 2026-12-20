@@ -2,6 +2,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchThemeBuilderResponseCached } from "@/lib/clientFetchCache";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import MediaUploadModal from "@/components/admin/MediaUploadModal";
@@ -92,7 +94,7 @@ export default function AdminBanners() {
 
   const fetchBannersAndCatalog = useCallback(async () => {
     try {
-      fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" })
+      fetchThemeBuilderResponseCached()
         .then((r) => r.json())
         .then((tJson) => {
           if (tJson?.config) {
@@ -458,7 +460,7 @@ export default function AdminBanners() {
   };
 
   const handleDeleteBanner = async (id: string) => {
-    if (!confirm("آیا از حذف این بنر تبلیغاتی اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این بنر تبلیغاتی اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch(
@@ -498,9 +500,9 @@ export default function AdminBanners() {
     >
       <div className="bg-[var(--modal-bg)] p-5 sm:p-6 rounded-3xl border border-[var(--card-border)] shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 md:gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-black text-[var(--accent-blue)] flex items-center gap-2">
+          <h1 className="text-base sm:text-lg font-black text-[var(--accent-blue)] flex items-center gap-2">
             <span>🖼️</span> مدیریت هوشمند بنرها، اسلایدرها و لینک‌دهی کاتالوگ محصولات
-          </h2>
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1 font-medium">
             اتصال مستقیم هر بنر به محصول دلخواه از کاتالوگ، دسته‌بندی یا صفحات سایت با همگام‌سازی بلادرنگ وب‌سوکت
           </p>
@@ -694,7 +696,7 @@ export default function AdminBanners() {
                       onChange={() => toggleSliderSelection(p.id)}
                       className="w-4 h-4 accent-indigo-500 cursor-pointer shrink-0"
                     />
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={p.image || "/placeholder.png"}
                       className="w-10 h-10 rounded-lg object-contain bg-white p-0.5 shrink-0"
                       alt={p.title}
@@ -796,7 +798,7 @@ export default function AdminBanners() {
             </div>
             {imageUrl && (
               <div className="rounded-2xl overflow-hidden border border-[var(--card-border)] max-h-40 bg-black/20 flex items-center justify-center">
-                <img
+                <img loading="lazy" decoding="async"
                   src={imageUrl}
                   alt="Banner Preview"
                   className="w-full h-36 object-cover"
@@ -871,7 +873,7 @@ export default function AdminBanners() {
                         >
                           <div className="flex items-center gap-2 overflow-hidden">
                             {p.image && (
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={p.image}
                                 alt=""
                                 className="w-8 h-8 rounded-lg object-cover shrink-0 border border-[var(--card-border)]"
@@ -1047,7 +1049,7 @@ export default function AdminBanners() {
                     }
                   >
                     <div className="flex items-center gap-3 overflow-hidden">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={img}
                         alt={b.title}
                         className="w-24 h-16 object-cover rounded-xl border border-[var(--card-border)] shrink-0"

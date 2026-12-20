@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchThemeBuilderResponseCached, invalidateThemeBuilderCache } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 import MediaUploadModal from "@/components/admin/MediaUploadModal";
 import AdminMenu from "@/components/AdminMenu";
@@ -173,7 +174,7 @@ export default function StorefrontLayoutStudio({
   const loadStudioConfig = useCallback(async () => {
     try {
       const [res, statRes] = await Promise.all([
-        fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" }),
+        fetchThemeBuilderResponseCached(),
         fetch("/api/analytics/device?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
       ]);
 
@@ -458,6 +459,7 @@ export default function StorefrontLayoutStudio({
     };
 
     try {
+      invalidateThemeBuilderCache();
       const res = await fetch("/api/theme-builder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -660,7 +662,7 @@ export default function StorefrontLayoutStudio({
                     <div className="flex items-center gap-3">
                       <div className="w-16 h-14 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] flex items-center justify-center overflow-hidden shrink-0 p-1">
                         {logoUrl ? (
-                          <img
+                          <img loading="lazy" decoding="async"
                             key={logoUrl.slice(-32) + "_" + logoUrl.length}
                             src={logoUrl}
                             alt="Header Logo"
@@ -697,7 +699,7 @@ export default function StorefrontLayoutStudio({
                     <div className="flex items-center gap-3">
                       <div className="w-16 h-14 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] flex items-center justify-center overflow-hidden shrink-0 p-2">
                         {faviconUrl ? (
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={faviconUrl}
                             alt="Favicon"
                             className="w-full h-full object-contain"
@@ -967,7 +969,7 @@ export default function StorefrontLayoutStudio({
                   <div className="flex flex-col sm:flex-row items-center gap-4">
                     <div className="p-3 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] flex items-center justify-center min-w-[140px] min-h-[70px]">
                       {footerLogoUrl ? (
-                        <img
+                        <img loading="lazy" decoding="async"
                           key={footerLogoUrl.slice(-32) + "_" + footerLogoUrl.length}
                           src={footerLogoUrl}
                           alt="Footer Logo Preview"
@@ -1705,7 +1707,7 @@ export default function StorefrontLayoutStudio({
                 >
                   <div className="flex items-center gap-2">
                     {logoUrl && (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={logoUrl}
                         alt=""
                         style={{
@@ -1738,7 +1740,7 @@ export default function StorefrontLayoutStudio({
                 <div className="p-4 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-2.5">
                   <div className="flex flex-wrap items-center gap-3">
                     {footerLogoUrl && (
-                      <img
+                      <img loading="lazy" decoding="async"
                         key={footerLogoUrl.slice(-32) + "_" + footerLogoUrl.length}
                         src={footerLogoUrl}
                         alt="Footer"

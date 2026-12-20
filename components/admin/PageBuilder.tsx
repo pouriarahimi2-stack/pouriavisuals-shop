@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { pageService, CustomPage, PageBlock } from "@/services/pageService";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -195,7 +196,7 @@ export function PageBuilder() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("آیا از حذف این صفحه اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این صفحه اطمینان دارید؟"))) return;
     soundEngine.playClick();
     const ok = await pageService.deletePage(id);
     if (ok) {

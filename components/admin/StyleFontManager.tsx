@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/admin/StyleFontManager.tsx
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { adminAlert, adminConfirm, adminPrompt } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { fontEngine, CustomFontItem } from "@/lib/fontEngine";
 import { supabase } from "@/lib/supabase";
@@ -158,21 +159,21 @@ export default function StyleFontManager() {
     }
   };
 
-  const handleFontUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > 2.5 * 1024 * 1024) {
-      alert("حجم فایل فونت باید کمتر از ۲.۵ مگابایت باشد (فرمت woff2 پیشنهاد می‌شود).");
+      adminAlert("حجم فایل فونت باید کمتر از ۲.۵ مگابایت باشد (فرمت woff2 پیشنهاد می‌شود).");
       e.target.value = "";
       return;
     }
 
     const defaultLabel = file.name.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "");
-    const fontName = prompt(
+    const fontName = (await adminPrompt(
       "نام انگلیسی فونت را وارد کنید (مثلاً YekanBakh یا CustomFont):",
       defaultLabel || "CustomFont"
-    );
+    ));
     if (!fontName || !fontName.trim()) {
       e.target.value = "";
       return;
@@ -211,9 +212,9 @@ export default function StyleFontManager() {
     reader.readAsDataURL(file);
   };
 
-  const handleDeleteCustomFont = (fontItem: CustomFontItem) => {
+  const handleDeleteCustomFont = async (fontItem: CustomFontItem) => {
     if (!fontItem.isCustom) return;
-    if (!confirm(`آیا از حذف فونت اختصاصی «${fontItem.name}» اطمینان دارید؟`)) return;
+    if (!(await adminConfirm(`آیا از حذف فونت اختصاصی «${fontItem.name}» اطمینان دارید؟`))) return;
     soundEngine.playClick();
     fontEngine.removeCustomFont(fontItem.id);
     setFontsList(fontEngine.getAllFonts());

@@ -1,6 +1,7 @@
 "use client";
 // File Path: app/admin/layout.tsx
 import React, { useEffect, useState, useCallback } from "react";
+import AdminDialogHost from "@/components/admin/AdminDialogHost";
 import { fetchAdminAuthCached, invalidateAdminAuthCache } from "@/lib/clientFetchCache";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -452,6 +453,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           className="flex-1 p-4 sm:p-6 lg:p-8 overflow-x-hidden"
         >
           <AdminReadOnlyGuard />
+          <AdminDialogHost />
           {children}
         </main>
       </div>

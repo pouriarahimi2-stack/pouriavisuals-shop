@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import { useSiteInfo } from "@/context/SiteInfoContext";
@@ -269,7 +270,7 @@ export default function AdminCustomers() {
   const handleDeleteCustomer = async (c: CrmCustomer) => {
     const confirmMsg =
       "آیا از حذف پرونده «" + c.full_name + "» از سامانه CRM اطمینان دارید؟";
-    if (!confirm(confirmMsg)) return;
+    if (!(await adminConfirm(confirmMsg))) return;
     soundEngine.playClick();
     try {
       const url =
@@ -506,7 +507,7 @@ export default function AdminCustomers() {
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!confirm(`آیا اطلاعات مشتری ${reqItem.phone} پاکسازی و درخواست تکمیل شود؟`)) return;
+                    if (!(await adminConfirm(`آیا اطلاعات مشتری ${reqItem.phone} پاکسازی و درخواست تکمیل شود؟`))) return;
                     const res = await fetch("/api/user/delete-request", {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
@@ -545,9 +546,9 @@ export default function AdminCustomers() {
 
       <div className="bg-[var(--modal-bg)] p-4 sm:p-6 rounded-3xl border border-[var(--card-border)] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-2 md:gap-4">
         <div>
-          <h2 className="text-base sm:text-lg font-black text-[var(--accent-blue)] flex items-center gap-2">
+          <h1 className="text-base sm:text-lg font-black text-[var(--accent-blue)] flex items-center gap-2">
             <span>👥</span> سامانه هوشمند مدیریت ارتباط با مشتریان و کیف پول (CRM)
-          </h2>
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1 font-medium">
             پایش چرخه عمر مشتریان، موجودی کیف پول، ارزش خرید قطعی (LTV) و ارسال پیامک بازاریابی هدفمند
           </p>

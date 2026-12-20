@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -305,7 +306,7 @@ export default function AdminNewsManager() {
   };
 
   const handleDelete = async (id: string, newsTitle: string) => {
-    if (!confirm("آیا از حذف کامل خبر «" + newsTitle + "» از دیتابیس اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف کامل خبر «" + newsTitle + "» از دیتابیس اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/news?id=" + encodeURIComponent(id), { method: "DELETE" });
@@ -353,9 +354,9 @@ export default function AdminNewsManager() {
     <div className="space-y-6 font-sans select-text text-[var(--text-primary)]" dir="rtl">
       <div className="bg-[var(--modal-bg)] p-5 sm:p-6 rounded-3xl border border-[var(--card-border)] shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base sm:text-xl font-black text-[var(--accent-blue)] flex items-center gap-2">
+          <h1 className="text-base sm:text-xl font-black text-[var(--accent-blue)] flex items-center gap-2">
             <span>📡</span> ربات هوشمند رادار اخبار تکنولوژی و تقویت سئو
-          </h2>
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1 font-medium">
             پایش خودکار ترندهای فناوری، تولید گزارش‌های تحلیلی متصل به کاتالوگ و حذف هوشمند خبرهای تکراری
           </p>
@@ -492,7 +493,7 @@ export default function AdminNewsManager() {
                     onClick={() => handleSelectNews(item)}
                     className="flex items-center gap-3 overflow-hidden flex-1 cursor-pointer min-w-0"
                   >
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={item.image_url || "/placeholder.png"}
                       alt=""
                       className="w-12 h-12 object-cover rounded-xl shrink-0 border border-[var(--card-border)] bg-black/10"

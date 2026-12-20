@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 
@@ -187,7 +188,7 @@ export default function ContactMessagesManager() {
   };
 
   const handleDeleteMessage = async (id: string) => {
-    if (!confirm("آیا از حذف این تیکت و تمام سوابق آن از پایگاه داده اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این تیکت و تمام سوابق آن از پایگاه داده اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/contact?id=" + encodeURIComponent(id), {

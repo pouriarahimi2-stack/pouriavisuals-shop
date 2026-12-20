@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { adminAlert } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { productService, Product } from "@/services/productService";
 
@@ -127,7 +128,7 @@ export default function AdminAiMasterSuite() {
         soundEngine.playSuccess();
         setSeoSuccessMessage(json.message);
       } else {
-        alert(json.message || "خطا در نگارش مقاله.");
+        adminAlert(json.message || "خطا در نگارش مقاله.");
       }
     } finally {
       setGeneratingSeoArticle(false);
@@ -253,7 +254,7 @@ export default function AdminAiMasterSuite() {
         soundEngine.playSuccess();
         setTeardownResult(json.data);
       } else {
-        alert(json.message || "خطا در کالبدشکافی.");
+        adminAlert(json.message || "خطا در کالبدشکافی.");
       }
     } finally {
       setGeneratingTeardown(false);
@@ -304,7 +305,7 @@ export default function AdminAiMasterSuite() {
             🤖
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-black">مرکز جامع هوش مصنوعی و اتوپایلوت آکسون (AI Master Suite)</h2>
+            <h1 className="text-base sm:text-lg font-black">مرکز جامع هوش مصنوعی و اتوپایلوت آکسون (AI Master Suite)</h1>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5 font-medium">
               پایش زنده ۵ پلتفرم (دیجی‌کالا، ترب، ایمالز، باسلام و رتبه ۱ گوگل) و لینک مستقیم خرید تأمین‌کننده
             </p>

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminAlert, adminConfirm } from "@/lib/adminDialog";
 import { orderService, Order } from "@/services/orderService";
 import { smsService } from "@/services/smsService";
 import { soundEngine } from "@/lib/soundEngine";
@@ -107,7 +108,7 @@ export default function AdminOrders() {
     try {
       const ok = await orderService.updateStatus(orderId, newStatus);
       if (!ok) {
-        alert("خطا در بروزرسانی وضعیت سفارش");
+        adminAlert("خطا در بروزرسانی وضعیت سفارش");
         return;
       }
 
@@ -134,7 +135,7 @@ export default function AdminOrders() {
       fetchOrders();
     } catch (err) {
       console.error("Status update error:", err);
-      alert("خطا در بروزرسانی وضعیت سفارش");
+      adminAlert("خطا در بروزرسانی وضعیت سفارش");
     } finally {
       setUpdatingId(null);
     }
@@ -151,7 +152,7 @@ export default function AdminOrders() {
     try {
       const ok = await orderService.updateStatus(orderId, "shipped", code);
       if (!ok) {
-        alert("خطا در ثبت کد رهگیری");
+        adminAlert("خطا در ثبت کد رهگیری");
         return;
       }
 
@@ -166,13 +167,13 @@ export default function AdminOrders() {
       }
 
       soundEngine.playSuccess();
-      alert(
+      adminAlert(
         "✅ سفارش به وضعیت «ارسال به پست» تغییر یافت و پیامک کد رهگیری پستی به مشتری ارسال شد."
       );
       fetchOrders();
     } catch (err) {
       console.error(err);
-      alert("خطا در ثبت کد رهگیری");
+      adminAlert("خطا در ثبت کد رهگیری");
     } finally {
       setUpdatingId(null);
       setTrackingModal({ open: false, order: null, code: "" });
@@ -180,7 +181,7 @@ export default function AdminOrders() {
   };
 
   const handleSendReviewSms = async (order: Order) => {
-    if (!confirm("آیا مایل به ارسال پیامک درخواست ثبت نظر برای این سفارش هستید؟")) return;
+    if (!(await adminConfirm("آیا مایل به ارسال پیامک درخواست ثبت نظر برای این سفارش هستید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/admin/sms/review-request", {
@@ -194,17 +195,17 @@ export default function AdminOrders() {
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.success !== false) {
         soundEngine.playSuccess();
-        alert("پیامک نظرسنجی با موفقیت ارسال شد.");
+        adminAlert("پیامک نظرسنجی با موفقیت ارسال شد.");
       } else {
-        alert("خطا: " + (json.message || "عدم موفقیت در ارسال پیامک"));
+        adminAlert("خطا: " + (json.message || "عدم موفقیت در ارسال پیامک"));
       }
     } catch {
-      alert("خطا در برقراری ارتباط با سرور");
+      adminAlert("خطا در برقراری ارتباط با سرور");
     }
   };
 
   const handleDeleteOrder = async (orderId: string | number) => {
-    if (!confirm("آیا از حذف کامل این سفارش از دیتابیس اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف کامل این سفارش از دیتابیس اطمینان دارید؟"))) return;
     soundEngine.playClick();
     setUpdatingId(orderId);
     try {
@@ -221,10 +222,10 @@ export default function AdminOrders() {
           setSelectedOrder(null);
         }
       } else {
-        alert("خطا در حذف سفارش.");
+        adminAlert("خطا در حذف سفارش.");
       }
     } catch {
-      alert("خطا در ارتباط با سرور.");
+      adminAlert("خطا در ارتباط با سرور.");
     } finally {
       setUpdatingId(null);
     }

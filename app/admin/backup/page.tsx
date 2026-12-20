@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 
 interface BackupEntry {
@@ -197,7 +198,7 @@ export default function AdminBackupPage() {
   };
 
   const handleDeleteHistoryItem = async (id: string) => {
-    if (!confirm("این رکورد از لیست آرشیو تاریخچه حذف شود؟")) return;
+    if (!(await adminConfirm("این رکورد از لیست آرشیو تاریخچه حذف شود؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch(
@@ -235,9 +236,9 @@ export default function AdminBackupPage() {
 
       const tableCount = Object.keys(tablesObj).length;
       if (
-        !confirm(
+        !(await adminConfirm(
           `فایل پشتیبان شامل ${tableCount} جدول دیتابیس شناسایی شد. آیا از بازیابی و همگام‌سازی کامل اطلاعات سایت اطمینان دارید؟`
-        )
+        ))
       ) {
         e.target.value = "";
         return;

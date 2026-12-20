@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/admin/GlobalBackgroundStudio.tsx
 import React, { useState, useEffect } from "react";
+import { fetchThemeBuilderResponseCached } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 import {
   GlobalBackgroundConfig,
@@ -16,7 +17,7 @@ export default function GlobalBackgroundStudio() {
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" })
+    fetchThemeBuilderResponseCached()
       .then((r) => r.json())
       .then((json) => {
         if (json?.config?.globalBackground) {
@@ -42,7 +43,7 @@ export default function GlobalBackgroundStudio() {
     setSaving(true);
     setFeedback(null);
     try {
-      const tbRes = await fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" });
+      const tbRes = await fetchThemeBuilderResponseCached();
       const tbJson = await tbRes.json().catch(() => ({}));
       const res = await fetch("/api/theme-builder", {
         method: "POST",
@@ -80,9 +81,9 @@ export default function GlobalBackgroundStudio() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--card-border)] pb-4">
         <div>
-          <h2 className="font-black text-sm sm:text-base text-[var(--accent-blue)] flex items-center gap-2">
+          <h1 className="font-black text-sm sm:text-base text-[var(--accent-blue)] flex items-center gap-2">
             <span>💎</span> مرکز فرماندهی چت، اسلایدر و رابط کاربری
-          </h2>
+          </h1>
           <p className="text-[11px] text-[var(--text-secondary)] mt-1">
             کنترل دقیق موقعیت، سایز و تصویر المان‌های کلیدی و پس‌زمینه سایت
           </p>

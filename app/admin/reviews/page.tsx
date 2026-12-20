@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -293,7 +294,7 @@ export default function AdminReviewsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("آیا از حذف کامل این دیدگاه اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف کامل این دیدگاه اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/admin/reviews?id=" + encodeURIComponent(id), {
@@ -662,7 +663,7 @@ export default function AdminReviewsPage() {
                     {/* نوار اطلاعات محصول مرتبط */}
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={rev.product_image || "/placeholder.png"}
                           alt=""
                           className="w-9 h-9 rounded-xl object-contain bg-white/5 border border-[var(--card-border)] p-1 shrink-0"

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -597,9 +598,9 @@ export function AdminBlogManager() {
 
   const handleRebuildAllFromRealProducts = async () => {
     if (
-      !confirm(
+      !(await adminConfirm(
         "آیا مطمئن هستید؟ تمامی مقالات متصل به محصولات بر اساس برند، گارانتی و قیمت واقعی ثبت‌شده در کاتالوگ بازسازی و اصلاح خواهند شد."
-      )
+      ))
     )
       return;
     soundEngine.playClick();
@@ -851,7 +852,7 @@ export function AdminBlogManager() {
   };
 
   const handleDeletePost = async (id: string) => {
-    if (!confirm("آیا از حذف این مقاله اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این مقاله اطمینان دارید؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/blogs?id=" + encodeURIComponent(id), {
@@ -1981,7 +1982,7 @@ export function AdminBlogManager() {
                 >
                   <div className="flex items-center gap-3 overflow-hidden min-w-0">
                     {post.image_url && (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={post.image_url}
                         alt=""
                         className="w-14 h-12 rounded-xl object-cover shrink-0 border border-[var(--card-border)]"

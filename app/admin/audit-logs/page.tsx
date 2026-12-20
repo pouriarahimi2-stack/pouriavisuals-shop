@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useState, useMemo, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 
@@ -108,7 +109,7 @@ export default function AdminAuditLogsPage() {
   };
 
   const handleClearAllLogs = async () => {
-    if (!confirm("آیا از پاکسازی تاریخچه لاگ‌های امنیتی اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از پاکسازی تاریخچه لاگ‌های امنیتی اطمینان دارید؟"))) return;
     soundEngine.playClick();
     setClearing(true);
     try {
@@ -133,7 +134,7 @@ export default function AdminAuditLogsPage() {
 
   const handleDeleteSingleLog = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm("این رخداد از تاریخچه حذف شود؟")) return;
+    if (!(await adminConfirm("این رخداد از تاریخچه حذف شود؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch(

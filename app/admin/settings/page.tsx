@@ -760,7 +760,7 @@ export default function AdminGlobalSettingsPage() {
                   🌟 آیکون تب مرورگر (Favicon):
                 </label>
                 {form.favicon_url && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={form.favicon_url}
                     alt="Favicon"
                     className="w-8 h-8 rounded-lg object-contain bg-white/10 p-1 border border-[var(--card-border)]"
@@ -794,7 +794,7 @@ export default function AdminGlobalSettingsPage() {
                   🖼️ لوگوی اصلی هدر سایت (logo_url):
                 </label>
                 {form.logo_url && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={form.logo_url}
                     alt="Header Logo"
                     className="w-10 h-8 rounded-lg object-contain bg-white/10 p-1 border border-[var(--card-border)]"
@@ -828,7 +828,7 @@ export default function AdminGlobalSettingsPage() {
                   🏛️ لوگوی فوتر سایت (footer_logo_url):
                 </label>
                 {form.footer_logo_url && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={form.footer_logo_url}
                     alt="Footer Logo"
                     className="w-10 h-8 rounded-lg object-contain bg-white/10 p-1 border border-[var(--card-border)]"
@@ -862,7 +862,7 @@ export default function AdminGlobalSettingsPage() {
                   📱 آیکون اپلیکیشن موبایل (Apple Touch / PWA):
                 </label>
                 {form.apple_touch_icon_url && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={form.apple_touch_icon_url}
                     alt="Touch Icon"
                     className="w-8 h-8 rounded-lg object-contain bg-white/10 p-1 border border-[var(--card-border)]"
@@ -896,7 +896,7 @@ export default function AdminGlobalSettingsPage() {
                   🌐 تصویر پیش‌نمایش لینک سایت در تلگرام و واتساپ (OpenGraph Image):
                 </label>
                 {form.og_image_url && (
-                  <img
+                  <img loading="lazy" decoding="async"
                     src={form.og_image_url}
                     alt="OG Preview"
                     className="w-12 h-8 rounded-lg object-cover border border-[var(--card-border)]"

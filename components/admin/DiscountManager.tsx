@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { supabase } from "@/lib/supabase";
 import { soundEngine } from "@/lib/soundEngine";
 import { couponService, Coupon } from "@/services/couponService";
@@ -116,7 +117,7 @@ export default function DiscountManager() {
   };
 
   const deleteCoupon = async (id: string | number) => {
-    if (!confirm("آیا از حذف این کد تخفیف اطمینان دارید؟")) return;
+    if (!(await adminConfirm("آیا از حذف این کد تخفیف اطمینان دارید؟"))) return;
     soundEngine.playClick();
     await couponService.delete(id);
     setCoupons(coupons.filter((c) => String(c.id) !== String(id)));

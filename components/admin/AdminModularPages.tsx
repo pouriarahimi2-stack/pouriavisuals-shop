@@ -1,6 +1,8 @@
 // File Path: components/admin/AdminModularPages.tsx
 "use client";
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchThemeBuilderResponseCached } from "@/lib/clientFetchCache";
+import { adminConfirm } from "@/lib/adminDialog";
 import { Puck, Data } from "@measured/puck";
 import "../../styles/puck-local.css";
 import { puckConfig } from "@/lib/puckConfig";
@@ -170,7 +172,7 @@ export default function AdminModularPages() {
 
     // همگام‌سازی زنده با تنظیمات واقعی هدر، فوتر و منوها از دیتابیس
     try {
-      const tbRes = await fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" });
+      const tbRes = await fetchThemeBuilderResponseCached();
       if (tbRes.ok) {
         const tbJson = await tbRes.json();
         const cfg = tbJson?.config;
@@ -399,9 +401,9 @@ export default function AdminModularPages() {
     if (CORE_SLUGS_SET.has(currentSlug)) return;
     const currentPageObj = pages.find((p) => p.slug === currentSlug);
     if (
-      !confirm(
+      !(await adminConfirm(
         `آیا از حذف صفحه سفارشی «${currentPageObj?.title || currentSlug}» اطمینان دارید؟`
-      )
+      ))
     ) {
       return;
     }

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import ContactMessagesManager from "@/components/admin/ContactMessagesManager";
@@ -103,7 +104,11 @@ export default function AdminLiveChatAndMessagesPage() {
       })
       .subscribe();
 
-    const timer = setInterval(fetchAllChats, 3500);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        fetchAllChats();
+      }
+    }, 6000);
     return () => {
       supabase.removeChannel(ch);
       clearInterval(timer);
@@ -194,7 +199,7 @@ export default function AdminLiveChatAndMessagesPage() {
   };
 
   const handleDeleteSession = async (sid: string, custName: string) => {
-    if (!confirm(`آیا از حذف کامل گفتگوی «${custName}» اطمینان دارید؟`)) return;
+    if (!(await adminConfirm(`آیا از حذف کامل گفتگوی «${custName}» اطمینان دارید؟`))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/live-chat", {
@@ -212,7 +217,7 @@ export default function AdminLiveChatAndMessagesPage() {
   };
 
   const handleDeleteMessage = async (sid: string, mid: string) => {
-    if (!confirm("این پیام از تاریخچه گفتگو حذف شود؟")) return;
+    if (!(await adminConfirm("این پیام از تاریخچه گفتگو حذف شود؟"))) return;
     soundEngine.playClick();
     try {
       const res = await fetch("/api/live-chat", {
@@ -533,7 +538,7 @@ export default function AdminLiveChatAndMessagesPage() {
                                   href={m.attachmentUrl}
                                   download={m.attachmentName || "image.png"}
                                 >
-                                  <img
+                                  <img loading="lazy" decoding="async"
                                     src={m.attachmentUrl}
                                     alt=""
                                     className="max-h-44 rounded-xl border border-white/20 object-contain"

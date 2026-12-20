@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import OrderManager from "@/components/admin/OrderManager";
@@ -263,9 +264,9 @@ export function AdminInventoryManager({
   const handleManualReleaseReservations = async (maxAgeMinutes: number) => {
     if (
       maxAgeMinutes === 0 &&
-      !confirm(
+      !(await adminConfirm(
         "آیا مطمئن هستید؟ تمامی سفارش‌های در وضعیت «در انتظار پرداخت» لغو شده و موجودی کالاها و اعتبار کیف پول آن‌ها بلافاصله آزاد می‌شود."
-      )
+      ))
     ) {
       return;
     }

@@ -193,6 +193,28 @@ async function _orig_POST(req: NextRequest) {
           ) || 30
         )
       ),
+      vipCustomerThreshold: parseExactNum(
+        input.vipCustomerThreshold,
+        currentSys.vipCustomerThreshold
+      ),
+      vipMinOrdersCount: Math.max(
+        1,
+        Math.min(
+          100,
+          parseExactNum(
+            input.vipMinOrdersCount,
+            currentSys.vipMinOrdersCount
+          ) || 2
+        )
+      ),
+      reviewsEnabled:
+        typeof input.reviewsEnabled === "boolean"
+          ? input.reviewsEnabled
+          : currentSys.reviewsEnabled,
+      reviewsAutoApprove:
+        typeof input.reviewsAutoApprove === "boolean"
+          ? input.reviewsAutoApprove
+          : currentSys.reviewsAutoApprove,
 
       maintenanceMode:
         typeof input.maintenanceMode === "boolean"

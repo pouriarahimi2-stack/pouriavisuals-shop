@@ -1,5 +1,7 @@
 // File Path: app/api/admin/dashboard-stats/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { requireAdmin } from "@/lib/authSecurityHelper";
 
@@ -19,10 +21,12 @@ export async function GET(req: NextRequest) {
       newsRes,
       msg1Res,
       msg2Res,
+      siteRowRes,
     ] = await Promise.allSettled([
       supabaseAdmin
         .from("products")
-        .select("id, price, discount_price, purchase_price, stock"),
+        .select("id, price, discount_price, purchase_price, stock")
+        .limit(2000),
       supabaseAdmin
         .from("orders")
         .select("*")
@@ -45,6 +49,7 @@ export async function GET(req: NextRequest) {
         .from("contact_messages")
         .select("id", { count: "exact", head: true })
         .eq("is_read", false),
+      getMasterSiteInfoRow().catch(() => null),
     ]);
 
     const allProducts =
@@ -69,15 +74,22 @@ export async function GET(req: NextRequest) {
     const unread2 =
       msg2Res.status === "fulfilled" ? Number(msg2Res.value.count || 0) : 0;
 
+    const siteRow = siteRowRes.status === "fulfilled" ? siteRowRes.value : null;
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    const lowStockThreshold = Math.max(0, Number(sys.lowStockThreshold ?? 5));
+    const fallbackCostRatio =
+      Math.max(0, Math.min(100, Number(sys.accountingFallbackCostPercent ?? 70))) / 100;
+    const vipMinOrders = Math.max(1, Number(sys.vipMinOrdersCount ?? 2));
+
     let inventoryValuation = 0;
     let lowStockCount = 0;
     for (const p of allProducts) {
       const stk = Math.max(0, Number(p.stock ?? 0));
-      if (stk <= 3) lowStockCount++;
-      const unitCost = Number(
-        p.purchase_price ||
-          Math.round(Number(p.discount_price || p.price || 0) * 0.7)
-      );
+      if (stk <= lowStockThreshold) lowStockCount++;
+      const unitCost =
+        p.purchase_price !== undefined && p.purchase_price !== null && Number(p.purchase_price) >= 0
+          ? Number(p.purchase_price)
+          : Math.round(Number(p.discount_price || p.price || 0) * fallbackCostRatio);
       inventoryValuation += stk * unitCost;
     }
 
@@ -125,7 +137,7 @@ export async function GET(req: NextRequest) {
 
     const totalCustomers = Object.keys(phoneCounts).length;
     const vipCustomersCount = Object.values(phoneCounts).filter(
-      (c) => c >= 2
+      (c) => c >= vipMinOrders
     ).length;
 
     const recentOrders = allOrders.slice(0, 10).map((o: any) => {
@@ -166,6 +178,12 @@ export async function GET(req: NextRequest) {
           activeCoupons,
         },
         recentOrders,
+        appliedThresholds: {
+          lowStockThreshold,
+          accountingFallbackCostPercent: sys.accountingFallbackCostPercent,
+          vipMinOrdersCount: vipMinOrders,
+          vipCustomerThreshold: sys.vipCustomerThreshold,
+        },
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );

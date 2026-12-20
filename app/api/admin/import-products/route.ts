@@ -1,5 +1,6 @@
 // File Path: app/api/admin/import-products/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
 import { unpackProductRow, packProductDescription } from "@/lib/productUnpacker";
@@ -142,7 +143,7 @@ export async function POST(req: NextRequest) {
     }
 
     const [{ data: existingRows }, siteRow] = await Promise.all([
-      supabaseAdmin.from("products").select("*"),
+      supabaseAdmin.from("products").select("*").limit(3000),
       getMasterSiteInfoRow(),
     ]);
     const unpackedExisting = (existingRows || []).map(unpackProductRow);
@@ -152,7 +153,13 @@ export async function POST(req: NextRequest) {
     );
     const storeName = sys.site_name || "آکسون کور";
 
+    const roundingStep = Math.max(0, Number(sys.priceRoundingStep ?? 1000));
+    const guardEnabled = Boolean(sys.blockBelowCostPricing);
+    const minMarginPct = Math.max(0, Number(sys.minProfitMarginPercent ?? 0));
+    const roundByRule = (val: number) =>
+      val > 0 && roundingStep > 1 ? Math.round(val / roundingStep) * roundingStep : Math.round(val);
     let upsertedCount = 0;
+    let skippedBelowCostCount = 0;
 
     for (const p of products) {
       const rawTitle = p["نام محصول"] || p["نام محصول "] || p.title || p.name;
@@ -174,7 +181,15 @@ export async function POST(req: NextRequest) {
 
       let sellingPrice = extractNumber(p["قیمت فروش"] || p["قیمت فروش "] || p.price);
       if (sellingPrice === 0 && purchasePrice > 0) {
-        sellingPrice = purchasePrice + Math.round((purchasePrice * profitMargin) / 100);
+        const effectiveMargin = Math.max(profitMargin, minMarginPct);
+        sellingPrice = roundByRule(purchasePrice + Math.round((purchasePrice * effectiveMargin) / 100));
+      }
+      if (guardEnabled && purchasePrice > 0 && sellingPrice > 0) {
+        const minAllowed = Math.ceil(purchasePrice * (1 + minMarginPct / 100));
+        if (sellingPrice < minAllowed) {
+          skippedBelowCostCount++;
+          continue;
+        }
       }
 
       let stock = 0;
@@ -284,9 +299,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (upsertedCount > 0) {
+      try { revalidateStorefront(); } catch {}
+    }
+    const skipMsg =
+      skippedBelowCostCount > 0
+        ? ` (🛡️ ${skippedBelowCostCount} کالا به دلیل قیمت زیر حداقل حاشیه سود رد شد)`
+        : "";
     return NextResponse.json({
       success: true,
-      message: `تعداد ${upsertedCount} محصول به صورت هوشمند پردازش و در سیستم ثبت/به‌روزرسانی شد.`,
+      upsertedCount,
+      skippedBelowCostCount,
+      message: `تعداد ${upsertedCount} محصول به صورت هوشمند پردازش و ثبت/به‌روزرسانی شد.${skipMsg}`,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

@@ -1,5 +1,8 @@
 // File Path: app/api/admin/financial/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { requireAdmin } from "@/lib/authSecurityHelper";
 
@@ -22,7 +25,8 @@ export async function GET(req: NextRequest) {
         .select("*")
         .gte("created_at", startDate)
         .lt("created_at", endDate)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: true })
+        .limit(3000);
       const all = orders || [];
       const paid = all.filter((o: any) =>
         ["paid", "delivered", "shipped", "processing"].includes(
@@ -94,10 +98,16 @@ export async function GET(req: NextRequest) {
       });
     }
     if (type === "inventory") {
-      const { data: products } = await supabaseAdmin
-        .from("products")
-        .select("*")
-        .order("stock", { ascending: true });
+      const [{ data: products }, siteRow] = await Promise.all([
+        supabaseAdmin
+          .from("products")
+          .select("*")
+          .order("stock", { ascending: true })
+          .limit(2000),
+        getMasterSiteInfoRow().catch(() => null),
+      ]);
+      const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+      const lowThreshold = Math.max(0, Number(sys.lowStockThreshold ?? 5));
       const all = products || [];
       const totalValue = all.reduce(
         (s: number, p: any) =>
@@ -112,17 +122,24 @@ export async function GET(req: NextRequest) {
           inStock: all.filter((p: any) => Number(p.stock) > 0).length,
           outOfStock: all.filter((p: any) => Number(p.stock) <= 0).length,
           lowStock: all.filter(
-            (p: any) => Number(p.stock) > 0 && Number(p.stock) <= 3
+            (p: any) => Number(p.stock) > 0 && Number(p.stock) <= lowThreshold
           ).length,
+          lowStockThreshold: lowThreshold,
           totalInventoryValue: totalValue,
         },
       });
     }
     if (type === "customers") {
-      const { data: orders } = await supabaseAdmin
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const [{ data: orders }, siteRow] = await Promise.all([
+        supabaseAdmin
+          .from("orders")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(5000),
+        getMasterSiteInfoRow().catch(() => null),
+      ]);
+      const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+      const vipThreshold = Math.max(0, Number(sys.vipCustomerThreshold ?? 5000000));
       const customerMap: Record<string, any> = {};
       (orders || []).forEach((o: any) => {
         const phone = o.phone || o.customer_phone || "unknown";
@@ -152,7 +169,7 @@ export async function GET(req: NextRequest) {
         if (o.created_at < c.firstOrderAt) c.firstOrderAt = o.created_at;
       });
       const customers = Object.values(customerMap)
-        .map((c: any) => ({ ...c, isVip: c.totalSpent >= 5_000_000 }))
+        .map((c: any) => ({ ...c, isVip: c.totalSpent >= vipThreshold }))
         .sort((a: any, b: any) => b.totalSpent - a.totalSpent);
       return NextResponse.json({ success: true, customers });
     }
@@ -195,6 +212,25 @@ export async function PATCH(req: NextRequest) {
       })
       .eq("id", productId);
     if (error) throw error;
+    try {
+      const prevStk = Math.max(0, Number(current?.stock || 0));
+      const safeFinal = Math.max(0, finalStock);
+      const diff = safeFinal - prevStk;
+      if (diff !== 0) {
+        await supabaseAdmin.from("inventory_logs").insert([{
+          id: "fin_adj_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+          product_id: String(productId),
+          product_title: String(current?.title || "کالا"),
+          change_type: diff > 0 ? "restock" : "adjustment",
+          quantity: Math.abs(diff),
+          cost_price: 0,
+          supplier: "اصلاح سریع بخش مالی",
+          reference_note: `تغییر موجودی از ${prevStk} به ${safeFinal}`,
+          created_at: new Date().toISOString(),
+        }]);
+      }
+      revalidateStorefront();
+    } catch {}
     return NextResponse.json({
       success: true,
       newStock: finalStock,

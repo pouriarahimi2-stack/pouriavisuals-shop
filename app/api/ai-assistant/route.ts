@@ -140,10 +140,12 @@ export async function POST(req: NextRequest) {
     }
 
     const [prodsRes, ordersRes, siteRow] = await Promise.all([
-      supabaseAdmin.from("products").select("*"),
+      supabaseAdmin.from("products").select("*").order("created_at", { ascending: false }).limit(500),
       supabaseAdmin
         .from("orders")
-        .select("id, final_amount, total_amount, status"),
+        .select("id, final_amount, total_amount, status")
+        .order("created_at", { ascending: false })
+        .limit(500),
       getMasterSiteInfoRow(),
     ]);
 

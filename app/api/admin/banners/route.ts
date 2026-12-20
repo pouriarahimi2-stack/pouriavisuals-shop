@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 async function getEnrichedBanners() {
   const [{ data: rawBanners }, siteRow] = await Promise.all([
-    supabaseAdmin.from("banners").select("*").order("created_at", { ascending: false }),
+    supabaseAdmin.from("banners").select("*").order("created_at", { ascending: false }).limit(200),
     getMasterSiteInfoRow(),
   ]);
 

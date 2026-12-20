@@ -1,5 +1,6 @@
 // File Path: app/api/reviews/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { sanitizeInput } from "@/lib/validationGuard";
 import { getMasterSiteInfoRow, saveMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
@@ -41,14 +42,13 @@ export async function GET(req: NextRequest) {
       ""
     ).trim();
 
-    const [r1, r2, siteRow] = await Promise.all([
-      supabaseAdmin.from("reviews").select("*").order("created_at", { ascending: false }),
-      supabaseAdmin
-        .from("product_reviews")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      getMasterSiteInfoRow(),
-    ]);
+    let q1 = supabaseAdmin.from("reviews").select("*").order("created_at", { ascending: false }).limit(300);
+    let q2 = supabaseAdmin.from("product_reviews").select("*").order("created_at", { ascending: false }).limit(300);
+    if (productId && productId !== "default") {
+      q1 = q1.eq("product_id", productId);
+      q2 = q2.eq("product_id", productId);
+    }
+    const [r1, r2, siteRow] = await Promise.all([q1, q2, getMasterSiteInfoRow()]);
 
     const layoutCfg = siteRow?.homepage_layout_config || {};
     const storedMetaList: any[] = Array.isArray(layoutCfg.reviews_metadata_store)
@@ -166,6 +166,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const siteRow = await getMasterSiteInfoRow().catch(() => null);
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    if (!sys.reviewsEnabled) {
+      return NextResponse.json(
+        { success: false, message: "ثبت دیدگاه جدید در حال حاضر توسط مدیریت غیرفعال است." },
+        { status: 403 }
+      );
+    }
+    const autoApprove = sys.reviewsAutoApprove !== false;
+    const reviewStatus = autoApprove ? "approved" : "pending";
+
     const reviewId = randomUUID();
     const nowIso = new Date().toISOString();
 
@@ -175,8 +186,8 @@ export async function POST(req: NextRequest) {
       user_name: userName,
       rating,
       comment,
-      is_approved: true,
-      status: "approved",
+      is_approved: autoApprove,
+      status: reviewStatus,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -203,7 +214,6 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const siteRow = await getMasterSiteInfoRow();
       const layoutCfg = siteRow?.homepage_layout_config || {};
       const list = Array.isArray(layoutCfg.reviews_metadata_store)
         ? layoutCfg.reviews_metadata_store
@@ -224,8 +234,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      pendingModeration: !autoApprove,
       review: fullPayload,
-      message: "✓ دیدگاه و امتیاز شما با موفقیت ثبت شد و زیر محصول نمایش داده می‌شود.",
+      message: autoApprove
+        ? "✓ دیدگاه و امتیاز شما با موفقیت ثبت شد و زیر محصول نمایش داده می‌شود."
+        : "✓ دیدگاه شما ثبت شد و پس از تأیید مدیریت زیر محصول نمایش داده می‌شود.",
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

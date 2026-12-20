@@ -1,5 +1,6 @@
 // File Path: app/api/products/[id]/reviews/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { getMasterSiteInfoRow, saveMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { randomUUID } from "crypto";
@@ -19,12 +20,14 @@ export async function GET(
         .from("reviews")
         .select("*")
         .eq("product_id", decodedId)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(200),
       supabaseAdmin
         .from("product_reviews")
         .select("*")
         .eq("product_id", decodedId)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(200),
       getMasterSiteInfoRow(),
     ]);
 
@@ -85,6 +88,17 @@ export async function POST(
       );
     }
 
+    const siteRow = await getMasterSiteInfoRow().catch(() => null);
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    if (!sys.reviewsEnabled) {
+      return NextResponse.json(
+        { success: false, message: "ثبت دیدگاه جدید در حال حاضر توسط مدیریت غیرفعال است." },
+        { status: 403 }
+      );
+    }
+    const autoApprove = sys.reviewsAutoApprove !== false;
+    const reviewStatus = autoApprove ? "approved" : "pending";
+
     const nowIso = new Date().toISOString();
     const newReview = {
       id: randomUUID(),
@@ -100,23 +114,22 @@ export async function POST(
       supabaseAdmin.from("reviews").insert([
         {
           ...newReview,
-          is_approved: true,
-          status: "approved",
+          is_approved: autoApprove,
+          status: reviewStatus,
           updated_at: nowIso,
         },
       ]),
     ]);
 
     try {
-      const siteRow = await getMasterSiteInfoRow();
       const layoutCfg = siteRow?.homepage_layout_config || {};
       const list = Array.isArray(layoutCfg.reviews_metadata_store)
         ? layoutCfg.reviews_metadata_store
         : [];
       list.unshift({
         ...newReview,
-        is_approved: true,
-        status: "approved",
+        is_approved: autoApprove,
+        status: reviewStatus,
         admin_reply: "",
       });
       await saveMasterSiteInfoRow(
@@ -131,8 +144,11 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      review: newReview,
-      message: "✓ دیدگاه شما با موفقیت ثبت شد.",
+      pendingModeration: !autoApprove,
+      review: { ...newReview, is_approved: autoApprove, status: reviewStatus },
+      message: autoApprove
+        ? "✓ دیدگاه شما با موفقیت ثبت شد."
+        : "✓ دیدگاه شما ثبت شد و پس از تأیید مدیریت نمایش داده می‌شود.",
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

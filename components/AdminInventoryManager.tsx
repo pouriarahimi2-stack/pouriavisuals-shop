@@ -102,6 +102,10 @@ export function AdminInventoryManager({
     priceRoundingStep: 1000,
     accountingFallbackCostPercent: 70,
     accountingDefaultRangeDays: 30,
+    vipCustomerThreshold: 5000000,
+    vipMinOrdersCount: 2,
+    reviewsEnabled: true,
+    reviewsAutoApprove: true,
   });
   const [controlsForm, setControlsForm] = useState({
     vatPercent: 10,
@@ -112,6 +116,10 @@ export function AdminInventoryManager({
     priceRoundingStep: 1000,
     accountingFallbackCostPercent: 70,
     accountingDefaultRangeDays: 30,
+    vipCustomerThreshold: 5000000,
+    vipMinOrdersCount: 2,
+    reviewsEnabled: true,
+    reviewsAutoApprove: true,
   });
   const [submittingStock, setSubmittingStock] = useState(false);
 
@@ -163,6 +171,10 @@ export function AdminInventoryManager({
             priceRoundingStep: Number(json.appliedSettings.priceRoundingStep ?? 1000),
             accountingFallbackCostPercent: Number(json.appliedSettings.accountingFallbackCostPercent ?? 70),
             accountingDefaultRangeDays: Number(json.appliedSettings.accountingDefaultRangeDays ?? 30),
+            vipCustomerThreshold: Number(json.appliedSettings.vipCustomerThreshold ?? 5000000),
+            vipMinOrdersCount: Number(json.appliedSettings.vipMinOrdersCount ?? 2),
+            reviewsEnabled: json.appliedSettings.reviewsEnabled !== false,
+            reviewsAutoApprove: json.appliedSettings.reviewsAutoApprove !== false,
           };
           setAppliedSettings(nextCfg);
           setControlsForm(nextCfg);
@@ -867,6 +879,24 @@ export function AdminInventoryManager({
               <div>
                 <label className="block mb-1 font-bold text-[var(--text-secondary)]">بهای خرید تخمینی برای کالای بدون قیمت خرید (%):</label>
                 <input type="number" min={0} max={100} value={controlsForm.accountingFallbackCostPercent} onChange={(e) => setControlsForm((f) => ({ ...f, accountingFallbackCostPercent: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">سقف خرید مشتری VIP (تومان):</label>
+                <input type="number" min={0} step={100000} value={controlsForm.vipCustomerThreshold} onChange={(e) => setControlsForm((f) => ({ ...f, vipCustomerThreshold: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">حداقل تعداد سفارش مشتری VIP:</label>
+                <input type="number" min={1} max={100} value={controlsForm.vipMinOrdersCount} onChange={(e) => setControlsForm((f) => ({ ...f, vipMinOrdersCount: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-4 p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)]">
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input type="checkbox" checked={controlsForm.reviewsEnabled} onChange={(e) => setControlsForm((f) => ({ ...f, reviewsEnabled: e.target.checked }))} className="w-4 h-4 accent-sky-500 cursor-pointer" />
+                  <span>💬 فعال بودن ثبت دیدگاه مشتریان</span>
+                </label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input type="checkbox" checked={controlsForm.reviewsAutoApprove} onChange={(e) => setControlsForm((f) => ({ ...f, reviewsAutoApprove: e.target.checked }))} className="w-4 h-4 accent-emerald-500 cursor-pointer" />
+                  <span>✅ انتشار خودکار دیدگاه‌ها (در صورت خاموش بودن، منتظر تایید ادمین می‌ماند)</span>
+                </label>
               </div>
               <div className="sm:col-span-2 flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)]">
                 <label className="flex items-center gap-2 font-bold cursor-pointer">

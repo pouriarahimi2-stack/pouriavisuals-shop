@@ -36,7 +36,8 @@ export async function GET() {
     const { data: coupons, error } = await supabaseAdmin
       .from("coupons")
       .select("*")
-      .eq("is_active", true);
+      .eq("is_active", true)
+      .limit(100);
 
     if (error) {
       console.error("Supabase Database Error in /api/public/coupons:", error);
@@ -46,11 +47,12 @@ export async function GET() {
     const nowMs = Date.now();
     const validCoupons = (coupons || [])
       .filter((c: any) => {
+        const isStarted = !c.starts_at || new Date(c.starts_at).getTime() <= nowMs;
         const isNotExpired = !c.expires_at || new Date(c.expires_at).getTime() > nowMs;
         const used = Number(c.times_used ?? c.used_count ?? 0);
         const limit = Number(c.usage_limit || 0);
         const hasCapacity = limit <= 0 || used < limit;
-        return isNotExpired && hasCapacity;
+        return isStarted && isNotExpired && hasCapacity;
       })
       .map(toPublicCoupon);
 

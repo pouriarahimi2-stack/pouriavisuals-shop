@@ -22,6 +22,11 @@ export interface SystemSettingsData {
   priceRoundingStep: number;
   accountingFallbackCostPercent: number;
   accountingDefaultRangeDays: number;
+  // کنترل‌های مشتریان VIP و مدیریت دیدگاه‌ها (بسته ۶)
+  vipCustomerThreshold: number;
+  vipMinOrdersCount: number;
+  reviewsEnabled: boolean;
+  reviewsAutoApprove: boolean;
 
   // حالت تعمیرات هوشمند
   maintenanceMode: boolean;
@@ -190,6 +195,10 @@ export function normalizeSystemSettings(layoutCfg: any, rootRow?: any): SystemSe
     priceRoundingStep: Math.min(1000000, parseExactNum(sys.priceRoundingStep ?? cfg.priceRoundingStep, 1000)),
     accountingFallbackCostPercent: Math.min(100, parseExactNum(sys.accountingFallbackCostPercent ?? cfg.accountingFallbackCostPercent, 70)),
     accountingDefaultRangeDays: Math.max(1, Math.min(3650, parseExactNum(sys.accountingDefaultRangeDays ?? cfg.accountingDefaultRangeDays, 30) || 30)),
+    vipCustomerThreshold: parseExactNum(sys.vipCustomerThreshold ?? cfg.vipCustomerThreshold, 5000000),
+    vipMinOrdersCount: Math.max(1, Math.min(100, parseExactNum(sys.vipMinOrdersCount ?? cfg.vipMinOrdersCount, 2) || 2)),
+    reviewsEnabled: typeof sys.reviewsEnabled === "boolean" ? sys.reviewsEnabled : true,
+    reviewsAutoApprove: typeof sys.reviewsAutoApprove === "boolean" ? sys.reviewsAutoApprove : true,
 
     maintenanceMode:
       typeof sys.maintenanceMode === "boolean"

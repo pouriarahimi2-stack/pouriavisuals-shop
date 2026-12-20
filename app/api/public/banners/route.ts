@@ -12,7 +12,8 @@ export async function GET() {
         .from("banners")
         .select("*")
         .eq("is_active", true)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(100),
       getMasterSiteInfoRow(),
     ]);
 
@@ -30,6 +31,11 @@ export async function GET() {
       seenIds.add(idStr);
       const extra = metaMap[idStr] || {};
       if (extra._deleted || b.is_active === false || extra.is_active === false) return;
+      const nowMs = Date.now();
+      const startsAt = b.starts_at || extra.starts_at;
+      const expiresAt = b.expires_at || extra.expires_at;
+      if (startsAt && new Date(startsAt).getTime() > nowMs) return;
+      if (expiresAt && new Date(expiresAt).getTime() < nowMs) return;
 
       const imgUrl = b.image_url || b.image || extra.image_url || "";
       const lnkUrl = b.link_url || b.link || extra.link_url || "/products";

@@ -105,12 +105,35 @@ export async function autoSeedWeeklySeoNewsIfNeeded(): Promise<void> {
   } catch {}
 }
 
+function toPublicNewsItem(n: any) {
+  if (!n || typeof n !== "object") return n;
+  return {
+    id: n.id,
+    title: n.title,
+    slug: n.slug,
+    ...(n.summary !== undefined ? { summary: n.summary } : {}),
+    ...(n.content !== undefined ? { content: n.content } : {}),
+    ...(n.category !== undefined ? { category: n.category } : {}),
+    ...(n.source_name !== undefined ? { source_name: n.source_name } : {}),
+    ...(n.source_url !== undefined ? { source_url: n.source_url } : {}),
+    ...(n.image_url !== undefined ? { image_url: n.image_url } : {}),
+    ...(n.tags !== undefined ? { tags: n.tags } : {}),
+    ...(n.trending_score !== undefined ? { trending_score: n.trending_score } : {}),
+    is_published: n.is_published !== false,
+    ...(n.published_at !== undefined ? { published_at: n.published_at } : {}),
+    ...(n.created_at !== undefined ? { created_at: n.created_at } : {}),
+    ...(n.updated_at !== undefined ? { updated_at: n.updated_at } : {}),
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const slug = searchParams.get("slug");
     const id = searchParams.get("id");
     const includeDrafts = searchParams.get("includeDrafts") === "true";
+    const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
+    const allowDrafts = includeDrafts && isAdmin;
 
     if (slug || id) {
       const targetKey = decodeURIComponent(String(slug || id || "")).trim();
@@ -134,15 +157,16 @@ export async function GET(req: NextRequest) {
         newsItem = data;
       }
 
-      if (!newsItem) {
+      if (!newsItem || (!isAdmin && newsItem.is_published === false)) {
         return NextResponse.json(
           { success: false, data: null, news: null, message: "خبر یافت نشد." },
           { status: 404 }
         );
       }
 
+      const safeItem = isAdmin ? newsItem : toPublicNewsItem(newsItem);
       return NextResponse.json(
-        { success: true, data: newsItem, news: newsItem },
+        { success: true, data: safeItem, news: safeItem },
         { headers: { "Cache-Control": "no-store, max-age=0" } }
       );
     }
@@ -152,7 +176,7 @@ export async function GET(req: NextRequest) {
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (!includeDrafts) {
+    if (!allowDrafts) {
       query = query.eq("is_published", true);
     }
 
@@ -162,20 +186,26 @@ export async function GET(req: NextRequest) {
     // اگر هیچ خبری در دیتابیس نبود، به صورت خودکار از روی محصولات واقعی فروشگاه گزارش تحلیلی بساز
     if (!data || data.length === 0) {
       await autoSeedWeeklySeoNewsIfNeeded();
-      const retry = await supabaseAdmin
+      let retryQuery = supabaseAdmin
         .from("tech_news")
         .select("*")
         .order("created_at", { ascending: false });
+      if (!allowDrafts) {
+        retryQuery = retryQuery.eq("is_published", true);
+      }
+      const retry = await retryQuery;
       data = retry.data || [];
     }
 
+    const safeList = isAdmin ? data || [] : (data || []).map(toPublicNewsItem);
     return NextResponse.json(
-      { success: true, data: data || [], news: data || [] },
+      { success: true, data: safeList, news: safeList },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err: any) {
+    console.error("[GET /api/news]", err);
     return NextResponse.json(
-      { success: false, data: [], news: [], message: err.message },
+      { success: false, data: [], news: [], message: "خطا در دریافت اخبار." },
       { status: 500 }
     );
   }

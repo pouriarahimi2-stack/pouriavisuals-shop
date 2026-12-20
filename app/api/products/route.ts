@@ -40,8 +40,40 @@ export async function GET(req: NextRequest) {
     const unpacked = (data || []).map((row) => {
       const item = unpackProductRow(row);
       if (!isAdmin) {
-        const { purchase_price: _pp, ...publicSafeItem } = item;
-        return publicSafeItem;
+        return {
+          id: item.id,
+          title: item.title,
+          name: item.name,
+          ...(item.slug !== undefined ? { slug: item.slug } : {}),
+          sku: item.sku,
+          brand: item.brand,
+          category: item.category,
+          price: item.price,
+          discount_price: item.discount_price,
+          discountPrice: item.discountPrice,
+          stock: item.stock,
+          is_available: item.is_available,
+          isAvailable: item.isAvailable,
+          image: item.image,
+          image_url: item.image_url,
+          images: item.images,
+          description: item.description,
+          short_description: item.short_description,
+          warranty: item.warranty,
+          meta_title: item.meta_title,
+          meta_description: item.meta_description,
+          specs: item.specs,
+          color_options: item.color_options,
+          shipping_type: item.shipping_type,
+          ...(item.variants !== undefined ? { variants: item.variants } : {}),
+          ...(item.tags !== undefined ? { tags: item.tags } : {}),
+          ...(item.is_featured !== undefined ? { is_featured: item.is_featured } : {}),
+          ...(item.featured !== undefined ? { featured: item.featured } : {}),
+          ...(item.rating !== undefined ? { rating: item.rating } : {}),
+          ...(item.reviews_count !== undefined ? { reviews_count: item.reviews_count } : {}),
+          ...(item.created_at !== undefined ? { created_at: item.created_at } : {}),
+          ...(item.updated_at !== undefined ? { updated_at: item.updated_at } : {}),
+        };
       }
       return item;
     });
@@ -53,7 +85,7 @@ export async function GET(req: NextRequest) {
   } catch (err: any) {
     console.error("[GET /api/products]", err);
     return NextResponse.json(
-      { success: false, data: [], products: [], message: err.message },
+      { success: false, data: [], products: [], message: "خطا در دریافت لیست محصولات." },
       { status: 500 }
     );
   }

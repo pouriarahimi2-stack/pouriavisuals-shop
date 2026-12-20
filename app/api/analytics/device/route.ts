@@ -53,7 +53,7 @@ export async function GET() {
   try {
     const [siteRow, ordersRes] = await Promise.all([
       getMasterSiteInfoRow(),
-      supabaseAdmin.from("orders").select("*").limit(300),
+      supabaseAdmin.from("orders").select("status, payment_status").limit(300),
     ]);
 
     const storedAnalytics =

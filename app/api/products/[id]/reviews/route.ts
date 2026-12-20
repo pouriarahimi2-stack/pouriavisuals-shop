@@ -62,7 +62,7 @@ export async function GET(
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err: any) {
-    return NextResponse.json({ success: false, reviews: [], message: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, reviews: [], message: "خطا در دریافت دیدگاه‌ها." }, { status: 500 });
   }
 }
 

@@ -168,12 +168,38 @@ async function ensureCatalogSeoArticles(): Promise<any[]> {
   }
 }
 
+function toPublicBlogPost(p: any) {
+  if (!p || typeof p !== "object") return p;
+  return {
+    id: p.id,
+    title: p.title,
+    slug: p.slug,
+    ...(p.excerpt !== undefined ? { excerpt: p.excerpt } : {}),
+    ...(p.summary !== undefined ? { summary: p.summary } : {}),
+    ...(p.content !== undefined ? { content: p.content } : {}),
+    ...(p.category !== undefined ? { category: p.category } : {}),
+    ...(p.image_url !== undefined ? { image_url: p.image_url } : {}),
+    ...(p.cover_image !== undefined ? { cover_image: p.cover_image } : {}),
+    author: p.author || "",
+    ...(p.tags !== undefined ? { tags: p.tags } : {}),
+    ...(p.meta_title !== undefined ? { meta_title: p.meta_title } : {}),
+    ...(p.meta_description !== undefined ? { meta_description: p.meta_description } : {}),
+    ...(p.reading_time !== undefined ? { reading_time: p.reading_time } : {}),
+    ...(p.views !== undefined ? { views: p.views } : {}),
+    is_published: p.is_published !== false,
+    ...(p.published_at !== undefined ? { published_at: p.published_at } : {}),
+    ...(p.created_at !== undefined ? { created_at: p.created_at } : {}),
+    ...(p.updated_at !== undefined ? { updated_at: p.updated_at } : {}),
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     const slug = searchParams.get("slug");
     const onlyPublished = searchParams.get("published") === "true";
+    const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
 
     if (id || slug) {
       const targetKey = decodeURIComponent(String(id || slug || "")).trim();
@@ -197,8 +223,16 @@ export async function GET(req: NextRequest) {
         postData = data;
       }
 
+      if (postData && !isAdmin && postData.is_published === false) {
+        return NextResponse.json(
+          { success: false, post: null, data: null, message: "مقاله یافت نشد." },
+          { status: 404 }
+        );
+      }
+
+      const safePost = isAdmin ? postData : toPublicBlogPost(postData);
       return NextResponse.json(
-        { success: true, post: postData, data: postData },
+        { success: true, post: safePost, data: safePost },
         { headers: { "Cache-Control": "no-store, max-age=0" } }
       );
     }
@@ -230,17 +264,20 @@ export async function GET(req: NextRequest) {
       author: p.author || postAuthorsMap[String(p.id)] || "",
     }));
 
-    const filtered = onlyPublished
-      ? enrichedPosts.filter((p: any) => p.is_published !== false)
-      : enrichedPosts;
+    const filtered =
+      onlyPublished || !isAdmin
+        ? enrichedPosts.filter((p: any) => p.is_published !== false)
+        : enrichedPosts;
+    const safePosts = isAdmin ? filtered : filtered.map(toPublicBlogPost);
 
     return NextResponse.json(
-      { success: true, posts: filtered, data: filtered, blogPageConfig },
+      { success: true, posts: safePosts, data: safePosts, blogPageConfig },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err: any) {
+    console.error("[GET /api/blogs]", err);
     return NextResponse.json(
-      { success: false, posts: [], data: [], message: err.message },
+      { success: false, posts: [], data: [], message: "خطا در دریافت مقالات وبلاگ." },
       { status: 500 }
     );
   }

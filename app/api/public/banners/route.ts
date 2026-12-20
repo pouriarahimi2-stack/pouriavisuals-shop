@@ -36,7 +36,6 @@ export async function GET() {
       if (!imgUrl) return;
 
       enriched.push({
-        ...b,
         id: idStr,
         title: b.title || extra.title || "",
         subtitle: b.subtitle ?? extra.subtitle ?? "",
@@ -91,7 +90,7 @@ export async function GET() {
     );
   } catch (err: any) {
     return NextResponse.json(
-      { success: false, banners: [], data: [], message: err.message },
+      { success: false, banners: [], data: [], message: "خطا در دریافت بنرها." },
       { status: 200 }
     );
   }

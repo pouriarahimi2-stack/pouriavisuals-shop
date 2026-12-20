@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
       if (/^09\d{9}$/.test(cleanIdPhone)) {
         const { data } = await supabaseAdmin
           .from("customers")
-          .select("*")
+          .select("id, phone, username, email, password_hash")
           .eq("phone", cleanIdPhone)
           .maybeSingle();
         customer = data;
@@ -239,7 +239,7 @@ export async function POST(req: NextRequest) {
       if (!customer && id.includes("@")) {
         const { data } = await supabaseAdmin
           .from("customers")
-          .select("*")
+          .select("id, phone, username, email, password_hash")
           .eq("email", id.toLowerCase())
           .maybeSingle();
         customer = data;
@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
       if (!customer) {
         const { data } = await supabaseAdmin
           .from("customers")
-          .select("*")
+          .select("id, phone, username, email, password_hash")
           .ilike("username", id)
           .limit(1)
           .maybeSingle();

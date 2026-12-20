@@ -25,7 +25,20 @@ export async function GET() {
       console.warn("Categories table warning:", error.message);
     }
 
-    const combined: any[] = Array.isArray(categories) ? [...categories] : [];
+    const combined: any[] = Array.isArray(categories)
+      ? categories.map((c: any) => ({
+          id: c.id,
+          name: c.name || c.title || "",
+          title: c.title || c.name || "",
+          slug: c.slug || makeCategorySlug(String(c.name || c.title || "")) || "category",
+          description: c.description ?? null,
+          icon: c.icon || "📁",
+          ...(c.image_url !== undefined ? { image_url: c.image_url } : {}),
+          ...(c.sort_order !== undefined ? { sort_order: c.sort_order } : {}),
+          is_active: c.is_active !== false,
+          ...(c.created_at !== undefined ? { created_at: c.created_at } : {}),
+        }))
+      : [];
     const seenNames = new Set<string>(
       combined.map((c: any) => String(c.name || c.title || "").trim())
     );
@@ -54,7 +67,7 @@ export async function GET() {
       data: combined,
     });
   } catch (err: any) {
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, message: "خطا در دریافت دسته‌بندی‌ها." }, { status: 500 });
   }
 }
 

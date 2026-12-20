@@ -63,17 +63,53 @@ function normalizeOrderRecord(row: any) {
     row.final_amount ?? row.total_amount ?? row.total_price ?? 0
   );
 
+  const safeItems = Array.isArray(row.items)
+    ? row.items.map((it: any) => {
+        if (!it || typeof it !== "object") return it;
+        const {
+          purchase_price: _p1,
+          cost_price: _p2,
+          buy_price: _p3,
+          wholesale_price: _p4,
+          profit: _p5,
+          margin: _p6,
+          ...safeItem
+        } = it;
+        return safeItem;
+      })
+    : [];
+
   return {
-    ...row,
-    phone: resolvedPhone,
-    customer_phone: resolvedPhone,
-    address: rawAddress,
-    clean_address: cleanAddress,
+    id: row.id,
     order_number: resolvedOrderNum,
     tracking_code: resolvedTracking,
-    final_amount: resolvedFinal,
+    ...(row.postal_tracking_code !== undefined ? { postal_tracking_code: row.postal_tracking_code } : {}),
+    ...(row.post_tracking_code !== undefined ? { post_tracking_code: row.post_tracking_code } : {}),
+    customer_name: row.customer_name || "",
+    phone: resolvedPhone,
+    customer_phone: resolvedPhone,
+    ...(row.province !== undefined ? { province: row.province } : {}),
+    ...(row.city !== undefined ? { city: row.city } : {}),
+    ...(row.postal_code !== undefined ? { postal_code: row.postal_code } : {}),
+    address: rawAddress,
+    clean_address: cleanAddress,
+    ...(row.shipping_method !== undefined ? { shipping_method: row.shipping_method } : {}),
+    items: safeItems,
     total_amount: Number(row.total_amount ?? resolvedFinal),
     total_price: resolvedFinal,
+    ...(row.discount_amount !== undefined ? { discount_amount: row.discount_amount } : {}),
+    ...(row.vat_percent !== undefined ? { vat_percent: row.vat_percent } : {}),
+    ...(row.vat_amount !== undefined ? { vat_amount: row.vat_amount } : {}),
+    ...(row.shipping_cost !== undefined ? { shipping_cost: row.shipping_cost } : {}),
+    final_amount: resolvedFinal,
+    ...(row.coupon_code !== undefined ? { coupon_code: row.coupon_code } : {}),
+    status: row.status || "pending",
+    payment_status: row.payment_status || "pending",
+    ...(row.payment_method !== undefined ? { payment_method: row.payment_method } : {}),
+    ...(row.payment_ref_id !== undefined ? { payment_ref_id: row.payment_ref_id } : {}),
+    ...(row.ref_id !== undefined ? { ref_id: row.ref_id } : {}),
+    ...(row.created_at !== undefined ? { created_at: row.created_at } : {}),
+    ...(row.updated_at !== undefined ? { updated_at: row.updated_at } : {}),
   };
 }
 

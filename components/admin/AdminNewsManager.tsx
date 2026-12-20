@@ -268,7 +268,14 @@ export default function AdminNewsManager() {
       category,
       source_name: sourceName.trim() || "رادار فناوری آکسون",
       image_url:
-        imageUrl.trim() || "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200",
+        imageUrl.trim() ||
+        (category === "hardware"
+          ? "/backgrounds/axon-bg-1-motherboard-pro.svg"
+          : category === "ai"
+          ? "/backgrounds/axon-bg-3-apple-liquid-aurora.svg"
+          : category === "gaming"
+          ? "/backgrounds/axon-bg-4-cyber-matrix-tunnel.svg"
+          : "/backgrounds/axon-bg-2-hologram-hud.svg"),
       tags: tags
         .split(",")
         .map((t) => t.trim())

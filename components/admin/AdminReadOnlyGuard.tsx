@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { fetchAdminAuthCached } from "@/lib/clientFetchCache";
 import { usePathname, useRouter } from "next/navigation";
 import { canRoleWriteOnAdminPage, canRoleMutateApi } from "@/lib/roleWriteFirewall";
 
@@ -98,14 +99,17 @@ export default function AdminReadOnlyGuard() {
   } | null>(null);
 
   useEffect(() => {
-    fetch("/api/admin/auth?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.authenticated && json.user) {
-          setAdminUser(json.user);
+    let active = true;
+    fetchAdminAuthCached()
+      .then((auth) => {
+        if (active && auth.authenticated && auth.user) {
+          setAdminUser(auth.user);
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [pathname]);
 
   useEffect(() => {

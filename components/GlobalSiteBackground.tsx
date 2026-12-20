@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/GlobalSiteBackground.tsx
 import React, { useEffect, useState, useCallback } from "react";
+import { fetchSiteInfoCached, subscribeSiteInfoCache, extractThemeBuilderFromSiteInfo } from "@/lib/clientFetchCache";
 import { usePathname } from "next/navigation";
 import LivePageSectionsRenderer from "@/components/LivePageSectionsRenderer";
 
@@ -184,28 +185,28 @@ export default function GlobalSiteBackground() {
   const [config, setConfig] = useState<GlobalBackgroundConfig>(DEFAULT_BG_CONFIG);
   const [hydrated, setHydrated] = useState(false);
 
+  const applyFromSiteInfo = useCallback((info: Record<string, unknown> | null) => {
+    const tb = extractThemeBuilderFromSiteInfo(info);
+    const gb = tb.globalBackground;
+    if (gb && typeof gb === "object") {
+      setConfig({
+        ...DEFAULT_BG_CONFIG,
+        ...(gb as Partial<GlobalBackgroundConfig>),
+      });
+    }
+  }, []);
+
   const fetchBgConfig = useCallback(async () => {
     try {
-      const res = await fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json();
-      const gb = json?.config?.globalBackground;
-      if (gb && typeof gb === "object") {
-        setConfig({
-          ...DEFAULT_BG_CONFIG,
-          ...gb,
-        });
-      }
+      const info = await fetchSiteInfoCached();
+      applyFromSiteInfo(info);
     } catch {}
-  }, []);
+  }, [applyFromSiteInfo]);
 
   useEffect(() => {
     setHydrated(true);
     fetchBgConfig();
-
-    const onUpdate = () => fetchBgConfig();
-    window.addEventListener("theme_builder_updated", onUpdate);
-    window.addEventListener("site_info_updated", onUpdate);
+    const unsubCache = subscribeSiteInfoCache(applyFromSiteInfo);
 
     const onLivePreview = (e: any) => {
       if (e?.detail && typeof e.detail === "object") {
@@ -215,11 +216,10 @@ export default function GlobalSiteBackground() {
     window.addEventListener("axon_footer_live_preview", onLivePreview);
 
     return () => {
-      window.removeEventListener("theme_builder_updated", onUpdate);
-      window.removeEventListener("site_info_updated", onUpdate);
+      unsubCache();
       window.removeEventListener("axon_footer_live_preview", onLivePreview);
     };
-  }, [fetchBgConfig]);
+  }, [fetchBgConfig, applyFromSiteInfo]);
 
   const isAdminRoute = pathname.startsWith("/admin");
   const isActiveHere =

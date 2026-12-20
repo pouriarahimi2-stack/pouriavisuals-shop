@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { fetchSiteInfoCached, subscribeSiteInfoCache, extractThemeBuilderFromSiteInfo } from "@/lib/clientFetchCache";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 
@@ -58,21 +59,22 @@ export default function LivePageSectionsRenderer({
   const [products, setProducts] = useState<any[]>([]);
   const [openFaqIdx, setOpenFaqIdx] = useState<Record<string, number>>({});
 
-  const fetchSections = useCallback(async () => {
-    try {
-      const res = await fetch("/api/theme-builder?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const list = json?.config?.customPageSections;
+  const applySectionsFromInfo = useCallback(
+    (info: Record<string, unknown> | null) => {
+      if (pathname.startsWith("/admin")) return;
+      const tb = extractThemeBuilderFromSiteInfo(info);
+      const list = tb.customPageSections;
       if (Array.isArray(list)) {
-        setSections(list);
-        if (
-          list.some(
-            (s: any) => s.type === "product_showcase" && s.enabled !== false
-          )
-        ) {
+        const typedList = list as CustomPageSection[];
+        setSections(typedList);
+        const needsProducts = typedList.some(
+          (s) =>
+            s.type === "product_showcase" &&
+            s.enabled !== false &&
+            s.position === position &&
+            (s.targetRoute === pathname || s.targetRoute === "all")
+        );
+        if (needsProducts) {
           fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
             .then((r) => r.json())
             .then((pJson) => {
@@ -82,19 +84,22 @@ export default function LivePageSectionsRenderer({
             .catch(() => {});
         }
       }
-    } catch {}
-  }, []);
+    },
+    [pathname, position]
+  );
 
   useEffect(() => {
-    fetchSections();
-    const onUpdate = () => fetchSections();
-    window.addEventListener("theme_builder_updated", onUpdate);
-    window.addEventListener("axon_pages_studio_updated", onUpdate);
+    if (pathname.startsWith("/admin")) return;
+    let active = true;
+    fetchSiteInfoCached().then((info) => {
+      if (active && info) applySectionsFromInfo(info);
+    });
+    const unsub = subscribeSiteInfoCache(applySectionsFromInfo);
     return () => {
-      window.removeEventListener("theme_builder_updated", onUpdate);
-      window.removeEventListener("axon_pages_studio_updated", onUpdate);
+      active = false;
+      unsub();
     };
-  }, [fetchSections]);
+  }, [pathname, applySectionsFromInfo]);
 
   if (pathname.startsWith("/admin")) return null;
 

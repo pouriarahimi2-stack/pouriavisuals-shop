@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useCallback, useState } from "react";
+import { fetchAdminAuthCached } from "@/lib/clientFetchCache";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useSiteInfo } from "@/context/SiteInfoContext";
@@ -46,13 +47,33 @@ export default function LiveStoreSyncGuard() {
     }
   }, []);
 
+  const hasSiteInfo =
+    Boolean(siteInfo) && typeof siteInfo === "object" && Object.keys(siteInfo).length > 0;
+  const topLayoutCfg = hasSiteInfo ? siteInfo.homepage_layout_config || {} : {};
+  const topSys = hasSiteInfo
+    ? siteInfo.settings || siteInfo.system_settings || topLayoutCfg.system_settings || {}
+    : {};
+  const isMaintActive = Boolean(
+    hasSiteInfo &&
+      (topSys.maintenanceMode ||
+        (siteInfo.maintenance_mode &&
+          siteInfo.maintenance_mode !== "none" &&
+          siteInfo.maintenance_mode !== "false"))
+  );
+  const isAdminOrApiRoute =
+    pathname.startsWith("/admin") || pathname.startsWith("/api");
+
   useEffect(() => {
+    if (!hasSiteInfo || !isMaintActive || isAdminOrApiRoute) {
+      setVerifiedAdminChecked(true);
+      return;
+    }
     let active = true;
-    fetch("/api/admin/auth?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
+    setVerifiedAdminChecked(false);
+    fetchAdminAuthCached()
+      .then((auth) => {
         if (active) {
-          setIsVerifiedAdmin(Boolean(json?.authenticated && json?.user));
+          setIsVerifiedAdmin(Boolean(auth.authenticated && auth.user));
           setVerifiedAdminChecked(true);
         }
       })
@@ -65,29 +86,16 @@ export default function LiveStoreSyncGuard() {
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, [hasSiteInfo, isMaintActive, isAdminOrApiRoute]);
 
   useEffect(() => {
-    if (
-      !siteInfo ||
-      typeof siteInfo !== "object" ||
-      Object.keys(siteInfo).length === 0
-    ) {
+    if (!hasSiteInfo) {
       return;
     }
 
-    const layoutCfg = siteInfo.homepage_layout_config || {};
-    const sys =
-      siteInfo.settings ||
-      siteInfo.system_settings ||
-      layoutCfg.system_settings ||
-      {};
-
-    const isMaintenance =
-      Boolean(sys.maintenanceMode) ||
-      (siteInfo.maintenance_mode &&
-        siteInfo.maintenance_mode !== "none" &&
-        siteInfo.maintenance_mode !== "false");
+    const layoutCfg = topLayoutCfg;
+    const sys = topSys;
+    const isMaintenance = isMaintActive;
 
     const isNoIndex =
       Boolean(sys.noIndex ?? sys.disallowRobots) ||

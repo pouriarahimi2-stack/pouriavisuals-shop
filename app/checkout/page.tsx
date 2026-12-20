@@ -2,6 +2,7 @@
 "use client";
 
 import SecurityCaptchaBox from "@/components/SecurityCaptchaBox";
+import { fetchSiteInfoCached } from "@/lib/clientFetchCache";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -278,11 +279,8 @@ export default function CheckoutPage() {
 
   const fetchLiveStoreRules = useCallback(async () => {
     try {
-      const siteInfoRes = await fetch("/api/site-info?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (siteInfoRes.ok) {
-        const infoJson = await siteInfoRes.json();
+      const infoJson = await fetchSiteInfoCached({ force: true });
+      if (infoJson) {
         const extracted = extractFinancialRulesFromPayload(infoJson);
         if (extracted) setFinancialRules(extracted);
       }

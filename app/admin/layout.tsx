@@ -1,6 +1,7 @@
 "use client";
 // File Path: app/admin/layout.tsx
 import React, { useEffect, useState, useCallback } from "react";
+import { fetchAdminAuthCached, invalidateAdminAuthCache } from "@/lib/clientFetchCache";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminSidebar from "@/components/admin/AdminSidebar";
@@ -138,28 +139,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isPublicAuthRoute =
     pathname.startsWith("/admin/login") || pathname.startsWith("/admin/setup");
 
-  const syncAdminSessionAndTheme = useCallback(async () => {
+  const syncAdminSessionAndTheme = useCallback(async (force = false) => {
     if (isPublicAuthRoute) return;
     try {
-      const res = await fetch("/api/admin/auth?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (res.status === 401 || res.status === 403) {
+      const auth = await fetchAdminAuthCached({ force });
+      if (auth.status === 401 || auth.status === 403) {
+        invalidateAdminAuthCache();
         router.replace("/admin/login");
         return;
       }
-      if (!res.ok) return;
-      const json = await res.json();
-      if (!json.authenticated || !json.user) {
+      if (!auth.ok) return;
+      if (!auth.authenticated || !auth.user) {
+        invalidateAdminAuthCache();
         router.replace("/admin/login");
         return;
       }
 
-      setAdminUser(json.user);
+      setAdminUser(auth.user);
       const dbTheme: "dark" | "light" =
-        json.user.ui_theme === "light" ? "light" : "dark";
+        auth.user.ui_theme === "light" ? "light" : "dark";
 
-      if (json.user.role === "superadmin" && typeof window !== "undefined") {
+      if (auth.user.role === "superadmin" && typeof window !== "undefined") {
         localStorage.setItem(SUPERADMIN_THEME_STORAGE_KEY, dbTheme);
       }
 
@@ -320,9 +320,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       applyAdminDomTheme(nextMode);
     };
 
-    const onFocus = () => syncAdminSessionAndTheme();
+    const onFocus = () => syncAdminSessionAndTheme(true);
     const interval = setInterval(() => {
-      if (document.visibilityState === "visible") syncAdminSessionAndTheme();
+      if (document.visibilityState === "visible") syncAdminSessionAndTheme(true);
     }, 25000);
 
     window.addEventListener("axon_admin_theme_changed", onCustomThemeEvent);
@@ -381,6 +381,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       });
       await fetch("/api/admin/logout", { method: "POST" });
     } catch {}
+    invalidateAdminAuthCache();
     router.replace("/admin/login");
   };
 

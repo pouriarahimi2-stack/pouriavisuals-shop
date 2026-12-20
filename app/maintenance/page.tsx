@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { fetchSiteInfoCached, subscribeSiteInfoCache } from "@/lib/clientFetchCache";
 
 export default function MaintenancePage() {
   const [title, setTitle] = useState("بروزرسانی زیرساخت فنی آکسون کور");
@@ -16,30 +17,31 @@ export default function MaintenancePage() {
   const [instagramUrl, setInstagramUrl] = useState("");
 
   useEffect(() => {
-    fetch("/api/site-info?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        const s = json?.settings || json?.system_settings || {};
-        if (s.maintenanceTitle) setTitle(String(s.maintenanceTitle));
-        if (s.maintenanceMessage) setMessage(String(s.maintenanceMessage));
-        if (s.maintenanceEndTime) setEndTime(String(s.maintenanceEndTime));
-        if (json?.site_name || s.site_name) {
-          setSiteName(String(json.site_name || s.site_name));
-        }
-        if (json?.logo_url || s.logo_url) {
-          setLogoUrl(String(json.logo_url || s.logo_url));
-        }
-        if (json?.phone || s.phone) {
-          setPhone(String(json.phone || s.phone));
-        }
-        if (json?.telegram_url || s.telegram_url) {
-          setTelegramUrl(String(json.telegram_url || s.telegram_url));
-        }
-        if (json?.instagram_url || s.instagram_url) {
-          setInstagramUrl(String(json.instagram_url || s.instagram_url));
-        }
-      })
-      .catch(() => {});
+    const applyMaintInfo = (json: Record<string, unknown> | null) => {
+      if (!json) return;
+      const layoutCfg = (json.homepage_layout_config || {}) as Record<string, unknown>;
+      const s = (json.settings || json.system_settings || layoutCfg.system_settings || {}) as Record<string, unknown>;
+      if (s.maintenanceTitle) setTitle(String(s.maintenanceTitle));
+      if (s.maintenanceMessage) setMessage(String(s.maintenanceMessage));
+      if (s.maintenanceEndTime) setEndTime(String(s.maintenanceEndTime));
+      if (json.site_name || s.site_name) {
+        setSiteName(String(json.site_name || s.site_name));
+      }
+      if (json.logo_url || s.logo_url) {
+        setLogoUrl(String(json.logo_url || s.logo_url));
+      }
+      if (json.phone || s.phone) {
+        setPhone(String(json.phone || s.phone));
+      }
+      if (json.telegram_url || s.telegram_url) {
+        setTelegramUrl(String(json.telegram_url || s.telegram_url));
+      }
+      if (json.instagram_url || s.instagram_url) {
+        setInstagramUrl(String(json.instagram_url || s.instagram_url));
+      }
+    };
+    fetchSiteInfoCached().then(applyMaintInfo).catch(() => {});
+    return subscribeSiteInfoCache(applyMaintInfo);
   }, []);
 
   return (

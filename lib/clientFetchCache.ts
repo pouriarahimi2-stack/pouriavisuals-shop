@@ -1,0 +1,182 @@
+// File Path: lib/clientFetchCache.ts
+// Shared in-flight request deduplication & short-TTL client cache (.clinerules v2.0)
+
+export interface AdminAuthUser {
+  id?: string;
+  username?: string;
+  role?: string;
+  permissions?: string[];
+  ui_theme?: "dark" | "light";
+  [key: string]: unknown;
+}
+
+export interface AdminAuthResult {
+  ok: boolean;
+  status: number;
+  authenticated: boolean;
+  user: AdminAuthUser | null;
+}
+
+const DEFAULT_AUTH_TTL_MS = 15000;
+const DEFAULT_SITE_INFO_TTL_MS = 15000;
+
+let authCache: { ts: number; value: AdminAuthResult } | null = null;
+let authInFlight: Promise<AdminAuthResult> | null = null;
+
+let siteInfoCache: { ts: number; value: Record<string, unknown> } | null = null;
+let siteInfoInFlight: Promise<Record<string, unknown> | null> | null = null;
+const siteInfoListeners = new Set<(payload: Record<string, unknown>) => void>();
+
+export function invalidateAdminAuthCache(): void {
+  authCache = null;
+  authInFlight = null;
+}
+
+export async function fetchAdminAuthCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<AdminAuthResult> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_AUTH_TTL_MS;
+
+  if (!force && authCache && Date.now() - authCache.ts < ttlMs) {
+    return authCache.value;
+  }
+  if (!force && authInFlight) {
+    return authInFlight;
+  }
+
+  const run = async (): Promise<AdminAuthResult> => {
+    try {
+      const res = await fetch("/api/admin/auth?t=" + Date.now(), {
+        cache: "no-store",
+      });
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = (await res.json()) as Record<string, unknown>;
+      } catch {
+        json = null;
+      }
+      const rawUser =
+        json && typeof json.user === "object" && json.user !== null
+          ? (json.user as AdminAuthUser)
+          : null;
+      const result: AdminAuthResult = {
+        ok: res.ok,
+        status: res.status,
+        authenticated: Boolean(res.ok && json?.authenticated && rawUser),
+        user: res.ok && json?.authenticated ? rawUser : null,
+      };
+      if (res.ok || res.status === 401 || res.status === 403) {
+        authCache = { ts: Date.now(), value: result };
+      }
+      return result;
+    } catch {
+      return { ok: false, status: 0, authenticated: false, user: null };
+    }
+  };
+
+  const requestPromise = run();
+  authInFlight = requestPromise;
+  requestPromise.finally(() => {
+    if (authInFlight === requestPromise) {
+      authInFlight = null;
+    }
+  });
+  return requestPromise;
+}
+
+export function getCachedSiteInfo(): Record<string, unknown> | null {
+  return siteInfoCache ? siteInfoCache.value : null;
+}
+
+export function setCachedSiteInfo(payload: Record<string, unknown>): void {
+  if (!payload || typeof payload !== "object") return;
+  siteInfoCache = { ts: Date.now(), value: payload };
+  siteInfoListeners.forEach((cb) => {
+    try {
+      cb(payload);
+    } catch {}
+  });
+}
+
+export function subscribeSiteInfoCache(
+  listener: (payload: Record<string, unknown>) => void
+): () => void {
+  siteInfoListeners.add(listener);
+  return () => {
+    siteInfoListeners.delete(listener);
+  };
+}
+
+export async function fetchSiteInfoCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<Record<string, unknown> | null> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_SITE_INFO_TTL_MS;
+
+  if (!force && siteInfoCache && Date.now() - siteInfoCache.ts < ttlMs) {
+    return siteInfoCache.value;
+  }
+  if (siteInfoInFlight) {
+    return siteInfoInFlight;
+  }
+
+  const run = async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const res = await fetch("/api/site-info?t=" + Date.now(), {
+        cache: "no-store",
+      });
+      if (!res.ok) return siteInfoCache ? siteInfoCache.value : null;
+      const json = (await res.json()) as Record<string, unknown>;
+      const rawPayload = json.data || json.siteInfo || json;
+      if (rawPayload && typeof rawPayload === "object") {
+        const payload = rawPayload as Record<string, unknown>;
+        setCachedSiteInfo(payload);
+        return payload;
+      }
+      return siteInfoCache ? siteInfoCache.value : null;
+    } catch {
+      return siteInfoCache ? siteInfoCache.value : null;
+    }
+  };
+
+  const requestPromise = run();
+  siteInfoInFlight = requestPromise;
+  requestPromise.finally(() => {
+    if (siteInfoInFlight === requestPromise) {
+      siteInfoInFlight = null;
+    }
+  });
+  return requestPromise;
+}
+
+export function extractThemeBuilderFromSiteInfo(
+  info: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  if (!info || typeof info !== "object") return {};
+  const layoutCfg =
+    info.homepage_layout_config && typeof info.homepage_layout_config === "object"
+      ? (info.homepage_layout_config as Record<string, unknown>)
+      : {};
+  const topTb =
+    info.theme_builder_config && typeof info.theme_builder_config === "object"
+      ? (info.theme_builder_config as Record<string, unknown>)
+      : {};
+  const nestedTb =
+    layoutCfg.theme_builder_config && typeof layoutCfg.theme_builder_config === "object"
+      ? (layoutCfg.theme_builder_config as Record<string, unknown>)
+      : {};
+  return {
+    ...nestedTb,
+    ...topTb,
+    customPageSections: Array.isArray(topTb.customPageSections)
+      ? topTb.customPageSections
+      : Array.isArray(nestedTb.customPageSections)
+      ? nestedTb.customPageSections
+      : Array.isArray(layoutCfg.customPageSections)
+      ? layoutCfg.customPageSections
+      : [],
+  };
+}

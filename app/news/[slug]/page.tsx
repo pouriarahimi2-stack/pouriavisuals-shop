@@ -17,6 +17,35 @@ export const revalidate = 60;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const LOCAL_NEWS_FALLBACKS: Record<string, string> = {
+  hardware: "/backgrounds/axon-bg-1-motherboard-pro.svg",
+  gadgets: "/backgrounds/axon-bg-2-hologram-hud.svg",
+  ai: "/backgrounds/axon-bg-3-apple-liquid-aurora.svg",
+  gaming: "/backgrounds/axon-bg-4-cyber-matrix-tunnel.svg",
+};
+
+function resolveSafeNewsImage(rawUrl: unknown, category?: unknown): string {
+  const clean = String(rawUrl || "").trim();
+  const cat = String(category || "").trim().toLowerCase();
+  const fallback =
+    LOCAL_NEWS_FALLBACKS[cat] ||
+    "/backgrounds/axon-bg-5-hex-honeycomb-shield.svg";
+  if (!clean || clean.includes("images.unsplash.com")) {
+    return fallback;
+  }
+  if (clean.includes(".supabase.co/storage/")) {
+    return "/api/media-proxy?url=" + encodeURIComponent(clean);
+  }
+  return clean;
+}
+
+function toAbsoluteNewsImageUrl(imgPath: string, baseUrl: string): string {
+  if (imgPath.startsWith("http://") || imgPath.startsWith("https://")) {
+    return imgPath;
+  }
+  return `${baseUrl}${imgPath.startsWith("/") ? imgPath : "/" + imgPath}`;
+}
+
 interface Props {
   params: Promise<{ slug: string }>;
 }
@@ -132,7 +161,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: article.summary || article.title,
       url: canonicalUrl,
       siteName,
-      images: [article.image_url || `${baseUrl}/placeholder.png`],
+      images: [toAbsoluteNewsImageUrl(resolveSafeNewsImage(article.image_url, article.category), baseUrl)],
       type: "article",
     },
   };
@@ -196,7 +225,7 @@ export default async function NewsDetailPage({ params }: Props) {
     "@type": "NewsArticle",
     headline: article.title,
     description: article.summary || article.title,
-    image: [article.image_url || `${baseUrl}/placeholder.png`],
+    image: [toAbsoluteNewsImageUrl(resolveSafeNewsImage(article.image_url, article.category), baseUrl)],
     datePublished: article.published_at || article.created_at,
     dateModified: article.updated_at || article.created_at,
     author: {
@@ -303,7 +332,7 @@ export default async function NewsDetailPage({ params }: Props) {
 
       <div className="w-full h-64 sm:h-96 rounded-3xl overflow-hidden bg-[var(--input-bg)] border border-[var(--card-border)] shadow-xl">
         <img
-          src={article.image_url || "/placeholder.png"}
+          src={resolveSafeNewsImage(article.image_url, article.category)}
           alt={article.title}
           className="w-full h-full object-cover"
         />

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense, useCallback } from "react";
+import { fetchSiteInfoCached, subscribeSiteInfoCache } from "@/lib/clientFetchCache";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -325,21 +326,23 @@ function AccountDashboardContent() {
   );
 
   useEffect(() => {
-    fetch("/api/site-info?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        const sys = json?.settings || json?.system_settings || {};
-        setSellerInfo({
-          siteName:
-            sys.site_name ||
-            json?.site_name ||
-            "فروشگاه تخصصی آکسون کور | Axon Core",
-          phone: sys.phone || json?.phone || "",
-          address: sys.address || json?.address || "",
-          postalCode: sys.postal_code || json?.postal_code || "",
-        });
-      })
-      .catch(() => {});
+    const applySeller = (json: Record<string, unknown> | null) => {
+      if (!json) return;
+      const layoutCfg = (json.homepage_layout_config || {}) as Record<string, unknown>;
+      const sys = (json.settings || json.system_settings || layoutCfg.system_settings || {}) as Record<string, unknown>;
+      setSellerInfo({
+        siteName: String(
+          sys.site_name ||
+            json.site_name ||
+            "فروشگاه تخصصی آکسون کور | Axon Core"
+        ),
+        phone: String(sys.phone || json.phone || ""),
+        address: String(sys.address || json.address || ""),
+        postalCode: String(sys.postal_code || json.postal_code || ""),
+      });
+    };
+    fetchSiteInfoCached().then(applySeller).catch(() => {});
+    return subscribeSiteInfoCache(applySeller);
   }, []);
 
   useEffect(() => {

@@ -2,7 +2,7 @@
 "use client";
 import React, { useState, useEffect, useCallback } from "react";
 import { Puck, Data } from "@measured/puck";
-import "@measured/puck/puck.css";
+import "../../styles/puck-local.css";
 import { puckConfig } from "@/lib/puckConfig";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";

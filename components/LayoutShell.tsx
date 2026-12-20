@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { fetchAdminAuthCached } from "@/lib/clientFetchCache";
 import { usePathname } from "next/navigation";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -22,14 +23,30 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   const { siteInfo } = useSiteInfo();
   const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
 
+  const layoutCfg = siteInfo?.homepage_layout_config || {};
+  const sys =
+    siteInfo?.settings ||
+    siteInfo?.system_settings ||
+    layoutCfg?.system_settings ||
+    {};
+
+  const rawMaint = Boolean(
+    sys.maintenanceMode ||
+      (siteInfo?.maintenance_mode &&
+        siteInfo.maintenance_mode !== "none" &&
+        siteInfo.maintenance_mode !== "false")
+  );
+
   useEffect(() => {
-    if (isAdminRoute) return;
+    if (isAdminRoute || !rawMaint) {
+      setIsVerifiedAdmin(false);
+      return;
+    }
     let active = true;
-    fetch("/api/admin/auth?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
+    fetchAdminAuthCached()
+      .then((auth) => {
         if (active) {
-          setIsVerifiedAdmin(Boolean(json?.authenticated && json?.user));
+          setIsVerifiedAdmin(Boolean(auth.authenticated && auth.user));
         }
       })
       .catch(() => {
@@ -38,20 +55,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     return () => {
       active = false;
     };
-  }, [isAdminRoute, pathname]);
-
-  const layoutCfg = siteInfo?.homepage_layout_config || {};
-  const sys =
-    siteInfo?.settings ||
-    siteInfo?.system_settings ||
-    layoutCfg?.system_settings ||
-    {};
-
-  const rawMaint =
-    Boolean(sys.maintenanceMode) ||
-    (siteInfo?.maintenance_mode &&
-      siteInfo.maintenance_mode !== "none" &&
-      siteInfo.maintenance_mode !== "false");
+  }, [isAdminRoute, rawMaint]);
 
   const allowAdminBypass =
     sys.maintenanceAdminBypass !== false && isVerifiedAdmin;

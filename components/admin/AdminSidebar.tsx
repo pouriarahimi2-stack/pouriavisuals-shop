@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { fetchAdminAuthCached, fetchSiteInfoCached, subscribeSiteInfoCache, extractThemeBuilderFromSiteInfo } from "@/lib/clientFetchCache";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { soundEngine } from "@/lib/soundEngine";
@@ -194,23 +195,26 @@ export function AdminSidebar(props: any = {}) {
   const [savingLabels, setSavingLabels] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
-  const fetchSessionAndLabels = async () => {
+  const applySidebarLabelsFromInfo = (info: Record<string, unknown> | null) => {
+    const tb = extractThemeBuilderFromSiteInfo(info);
+    const saved = (tb.adminSidebarLabels || {}) as Record<string, any>;
+    if (saved.labels) setCustomLabels(saved.labels);
+    else if (typeof saved === "object" && Object.keys(saved).length > 0) setCustomLabels(saved);
+    if (saved.icons) setCustomIcons(saved.icons);
+    if (saved.fontSize) setSidebarFontSize(Number(saved.fontSize));
+  };
+
+  const fetchSessionAndLabels = async (force = false) => {
     try {
-      const [authRes, tbRes] = await Promise.all([
-        fetch("/api/admin/auth?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
-        fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
+      const [auth, info] = await Promise.all([
+        fetchAdminAuthCached({ force }).catch(() => null),
+        fetchSiteInfoCached({ force }).catch(() => null),
       ]);
-      if (authRes && authRes.ok) {
-        const json = await authRes.json();
-        if (json.authenticated && json.user) setAdminUser(json.user);
+      if (auth && auth.authenticated && auth.user) {
+        setAdminUser(auth.user);
       }
-      if (tbRes && tbRes.ok) {
-        const tbJson = await tbRes.json();
-        const saved = tbJson?.config?.adminSidebarLabels || {};
-        if (saved.labels) setCustomLabels(saved.labels);
-        else if (typeof saved === "object") setCustomLabels(saved);
-        if (saved.icons) setCustomIcons(saved.icons);
-        if (saved.fontSize) setSidebarFontSize(Number(saved.fontSize));
+      if (info) {
+        applySidebarLabelsFromInfo(info);
       }
     } catch {
     } finally {
@@ -219,20 +223,13 @@ export function AdminSidebar(props: any = {}) {
   };
 
   useEffect(() => {
-    fetchSessionAndLabels();
-    const ch = supabase
-      .channel("realtime-sidebar-permissions")
-      .on("postgres_changes", { event: "*", schema: "public", table: "site_info" }, () => {
-        fetchSessionAndLabels();
-      })
-      .subscribe();
+    fetchSessionAndLabels(false);
+    const unsubSiteInfo = subscribeSiteInfoCache(applySidebarLabelsFromInfo);
     const onUnreadChat = (e: any) => setUnreadChatCount(Number(e?.detail || 0));
     window.addEventListener("axon_live_chat_unread_count", onUnreadChat);
-    window.addEventListener("theme_builder_updated", fetchSessionAndLabels);
     return () => {
-      supabase.removeChannel(ch);
+      unsubSiteInfo();
       window.removeEventListener("axon_live_chat_unread_count", onUnreadChat);
-      window.removeEventListener("theme_builder_updated", fetchSessionAndLabels);
     };
   }, []);
 
@@ -261,6 +258,9 @@ export function AdminSidebar(props: any = {}) {
       if (res.ok) {
         soundEngine.playSuccess();
         setIsEditingLabels(false);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("theme_builder_updated"));
+        }
       }
     } finally {
       setSavingLabels(false);

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { fetchAdminAuthCached } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 
 const ROLE_LABELS_FA: Record<string, string> = {
@@ -34,8 +35,7 @@ export default function AdminChangePinPage() {
   } | null>(null);
 
   useEffect(() => {
-    fetch("/api/admin/auth?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
+    fetchAdminAuthCached()
       .then((json) => {
         if (json.authenticated && json.user) {
           setCurrentUser(json.user);

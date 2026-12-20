@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { applyFaviconToDOM } from "@/lib/realtimeSync";
+import { fetchSiteInfoCached, setCachedSiteInfo } from "@/lib/clientFetchCache";
 
 interface SiteInfoContextValue {
   siteInfo: any;
@@ -27,6 +28,7 @@ export function SiteInfoProvider({ children }: { children: React.ReactNode }) {
   const applyIncomingData = useCallback((payload: any) => {
     if (!payload || typeof payload !== "object") return;
     setSiteInfo(payload);
+    setCachedSiteInfo(payload as Record<string, unknown>);
     const fav =
       payload?.theme_builder_config?.globalHeader?.faviconUrl ||
       payload?.homepage_layout_config?.theme_builder_config?.globalHeader?.faviconUrl ||
@@ -34,27 +36,31 @@ export function SiteInfoProvider({ children }: { children: React.ReactNode }) {
     if (fav) applyFaviconToDOM(String(fav));
   }, []);
 
+  const loadSiteInfo = useCallback(
+    async (force = true) => {
+      if (isFetchingRef.current) return;
+      isFetchingRef.current = true;
+      try {
+        const payload = await fetchSiteInfoCached({ force });
+        if (payload) applyIncomingData(payload);
+      } catch {
+      } finally {
+        isFetchingRef.current = false;
+      }
+    },
+    [applyIncomingData]
+  );
+
   const refresh = useCallback(async () => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-    try {
-      const res = await fetch("/api/site-info?t=" + Date.now(), { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json();
-      const payload = json.data || json.siteInfo || json;
-      applyIncomingData(payload);
-    } catch {
-    } finally {
-      isFetchingRef.current = false;
-    }
-  }, [applyIncomingData]);
+    await loadSiteInfo(true);
+  }, [loadSiteInfo]);
 
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
 
     setLoading(true);
-    refresh().finally(() => setLoading(false));
+    loadSiteInfo(false).finally(() => setLoading(false));
 
     channelCounter++;
     const chName = "site-info-ch-" + channelCounter + "-" + Date.now();
@@ -64,7 +70,9 @@ export function SiteInfoProvider({ children }: { children: React.ReactNode }) {
       .channel(chName)
       .on("postgres_changes", { event: "*", schema: "public", table: "site_info" }, () => {
         clearTimeout(debounce);
-        debounce = setTimeout(refresh, 500);
+        debounce = setTimeout(() => {
+          loadSiteInfo(true);
+        }, 500);
       })
       .subscribe();
 
@@ -74,11 +82,17 @@ export function SiteInfoProvider({ children }: { children: React.ReactNode }) {
       if (e?.detail && typeof e.detail === "object" && e.detail.homepage_layout_config) {
         applyIncomingData(e.detail);
       }
-      refresh();
+      loadSiteInfo(true);
+    };
+
+    const onForceRefresh = () => {
+      loadSiteInfo(true);
     };
 
     window.addEventListener("theme_builder_updated", onStudioSaved);
-    window.addEventListener("menus_updated", refresh);
+    window.addEventListener("menus_updated", onForceRefresh);
+    window.addEventListener("site_info_updated", onForceRefresh);
+    window.addEventListener("axon_pages_studio_updated", onForceRefresh);
 
     return () => {
       clearTimeout(debounce);
@@ -87,9 +101,11 @@ export function SiteInfoProvider({ children }: { children: React.ReactNode }) {
         channelRef.current = null;
       }
       window.removeEventListener("theme_builder_updated", onStudioSaved);
-      window.removeEventListener("menus_updated", refresh);
+      window.removeEventListener("menus_updated", onForceRefresh);
+      window.removeEventListener("site_info_updated", onForceRefresh);
+      window.removeEventListener("axon_pages_studio_updated", onForceRefresh);
     };
-  }, [refresh, applyIncomingData]);
+  }, [loadSiteInfo, applyIncomingData]);
 
   return <Ctx.Provider value={{ siteInfo, loading, refresh }}>{children}</Ctx.Provider>;
 }

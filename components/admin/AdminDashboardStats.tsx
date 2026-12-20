@@ -156,9 +156,9 @@ export default function AdminDashboardStats() {
             📊
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-black">
+            <h1 className="text-base sm:text-lg font-black">
               داشبورد تحلیلی هوشمند و مرکز فرماندهی بلادرنگ آکسون
-            </h2>
+            </h1>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5 font-medium">
               پایش بلادرنگ دیتابیس با وب‌سوکت CDC و پشتیبان‌گیری خودکار روزانه (#
               {latestBackupNum})
@@ -215,6 +215,7 @@ export default function AdminDashboardStats() {
           <Link
             href="/admin/orders"
             className="text-[10px] text-amber-500 font-bold block hover:underline"
+            suppressHydrationWarning
           >
             {stats.pendingOrders.toLocaleString("fa-IR")} فاکتور در انتظار پردازش و ارسال ←
           </Link>
@@ -267,7 +268,10 @@ export default function AdminDashboardStats() {
             <span className="text-[var(--text-secondary)] font-bold block">
               تعداد کل محصولات کاتالوگ
             </span>
-            <span className="font-mono font-black text-base text-[var(--accent-blue)] mt-1 block">
+            <span
+              className="font-mono font-black text-base text-[var(--accent-blue)] mt-1 block"
+              suppressHydrationWarning
+            >
               {stats.totalProducts.toLocaleString("fa-IR")} محصول فعال
             </span>
           </div>
@@ -284,7 +288,10 @@ export default function AdminDashboardStats() {
             <span className="text-[var(--text-secondary)] font-bold block">
               ارزش ریالی موجودی انبار
             </span>
-            <span className="font-mono font-black text-base text-emerald-500 mt-1 block">
+            <span
+              className="font-mono font-black text-base text-emerald-500 mt-1 block"
+              suppressHydrationWarning
+            >
               {formatPrice(stats.inventoryValuation)} تومان
             </span>
           </div>
@@ -296,7 +303,10 @@ export default function AdminDashboardStats() {
             <span className="text-[var(--text-secondary)] font-bold block">
               خریداران یکتا و مشتریان VIP
             </span>
-            <span className="font-mono font-black text-base text-purple-400 mt-1 block">
+            <span
+              className="font-mono font-black text-base text-purple-400 mt-1 block"
+              suppressHydrationWarning
+            >
               {stats.totalCustomers.toLocaleString("fa-IR")} نفر ({stats.vipCustomersCount} VIP)
             </span>
           </div>
@@ -382,7 +392,10 @@ export default function AdminDashboardStats() {
                     style={{ width: pct + "%" }}
                   />
                 </div>
-                <div className="text-[10px] opacity-75 font-bold">
+                <div
+                  className="text-[10px] opacity-75 font-bold"
+                  suppressHydrationWarning
+                >
                   {(s?.views ?? 0).toLocaleString("fa-IR")} بازدید
                 </div>
               </div>

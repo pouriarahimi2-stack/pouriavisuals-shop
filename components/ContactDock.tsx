@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { fetchSiteInfoCached, subscribeSiteInfoCache, extractThemeBuilderFromSiteInfo } from "@/lib/clientFetchCache";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import { useCart } from "@/context/CartContext";
@@ -130,21 +131,27 @@ export default function ContactDock() {
     checkMob();
     window.addEventListener("resize", checkMob);
 
+    const applyChatBg = (info: Record<string, unknown> | null) => {
+      const tb = extractThemeBuilderFromSiteInfo(info);
+      const bg = (tb.globalBackground && typeof tb.globalBackground === "object"
+        ? tb.globalBackground
+        : {}) as Record<string, unknown>;
+      setChatConfig({
+        svg: String(bg.chatIconSvg || ""),
+        sizeMob: Number(bg.chatSizeMobile ?? 44),
+        sizeDesk: Number(bg.chatSizeDesktop ?? 60),
+        side: bg.chatButtonSide === "right" ? "right" : "left",
+        bottomPx: Number(bg.chatButtonBottomPx ?? 96),
+      });
+    };
     const loadConfig = async () => {
       try {
-        const res = await fetch("/api/theme-builder", { cache: "no-store" });
-        const json = await res.json();
-        const bg = json?.config?.globalBackground || {};
-        setChatConfig({
-          svg: bg.chatIconSvg || "",
-          sizeMob: Number(bg.chatSizeMobile ?? 44),
-          sizeDesk: Number(bg.chatSizeDesktop ?? 60),
-          side: bg.chatButtonSide === "right" ? "right" : "left",
-          bottomPx: Number(bg.chatButtonBottomPx ?? 96),
-        });
+        const info = await fetchSiteInfoCached();
+        if (info) applyChatBg(info);
       } catch {}
     };
     loadConfig();
+    const unsubChatSiteInfo = subscribeSiteInfoCache(applyChatBg);
     window.addEventListener("theme_builder_updated", loadConfig);
 
     let restoredSession = false;
@@ -188,6 +195,7 @@ export default function ContactDock() {
 
     return () => {
       window.removeEventListener("resize", checkMob);
+      unsubChatSiteInfo();
       window.removeEventListener("theme_builder_updated", loadConfig);
       window.removeEventListener("axon_open_live_chat", handleOpenEvent);
     };

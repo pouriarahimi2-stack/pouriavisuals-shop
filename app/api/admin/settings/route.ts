@@ -147,6 +147,52 @@ async function _orig_POST(req: NextRequest) {
         input.currencyLabel !== undefined
           ? String(input.currencyLabel).trim() || "تومان"
           : currentSys.currencyLabel,
+      lowStockThreshold: Math.min(
+        1000,
+        parseExactNum(input.lowStockThreshold, currentSys.lowStockThreshold)
+      ),
+      pendingOrderExpiryMinutes: Math.max(
+        1,
+        Math.min(
+          1440,
+          parseExactNum(
+            input.pendingOrderExpiryMinutes,
+            currentSys.pendingOrderExpiryMinutes
+          ) || 15
+        )
+      ),
+      minProfitMarginPercent: Math.min(
+        500,
+        parseExactNum(
+          input.minProfitMarginPercent,
+          currentSys.minProfitMarginPercent
+        )
+      ),
+      blockBelowCostPricing:
+        typeof input.blockBelowCostPricing === "boolean"
+          ? input.blockBelowCostPricing
+          : currentSys.blockBelowCostPricing,
+      priceRoundingStep: Math.min(
+        1000000,
+        parseExactNum(input.priceRoundingStep, currentSys.priceRoundingStep)
+      ),
+      accountingFallbackCostPercent: Math.min(
+        100,
+        parseExactNum(
+          input.accountingFallbackCostPercent,
+          currentSys.accountingFallbackCostPercent
+        )
+      ),
+      accountingDefaultRangeDays: Math.max(
+        1,
+        Math.min(
+          3650,
+          parseExactNum(
+            input.accountingDefaultRangeDays,
+            currentSys.accountingDefaultRangeDays
+          ) || 30
+        )
+      ),
 
       maintenanceMode:
         typeof input.maintenanceMode === "boolean"

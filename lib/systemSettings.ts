@@ -14,6 +14,15 @@ export interface SystemSettingsData {
   supportCardHolder: string;
   currencyLabel: string;
 
+  // کنترل‌های پیشرفته انبار، قیمت‌گذاری و حسابداری ادمین (بسته ۵)
+  lowStockThreshold: number;
+  pendingOrderExpiryMinutes: number;
+  minProfitMarginPercent: number;
+  blockBelowCostPricing: boolean;
+  priceRoundingStep: number;
+  accountingFallbackCostPercent: number;
+  accountingDefaultRangeDays: number;
+
   // حالت تعمیرات هوشمند
   maintenanceMode: boolean;
   maintenanceAdminBypass: boolean;
@@ -174,6 +183,13 @@ export function normalizeSystemSettings(layoutCfg: any, rootRow?: any): SystemSe
     supportCardNumber: String(sys.supportCardNumber ?? ""),
     supportCardHolder: String(sys.supportCardHolder ?? ""),
     currencyLabel: String(sys.currencyLabel || "تومان"),
+    lowStockThreshold: Math.min(1000, parseExactNum(sys.lowStockThreshold ?? cfg.lowStockThreshold, 5)),
+    pendingOrderExpiryMinutes: Math.max(1, Math.min(1440, parseExactNum(sys.pendingOrderExpiryMinutes ?? cfg.pendingOrderExpiryMinutes, 15) || 15)),
+    minProfitMarginPercent: Math.min(500, parseExactNum(sys.minProfitMarginPercent ?? cfg.minProfitMarginPercent, 0)),
+    blockBelowCostPricing: typeof sys.blockBelowCostPricing === "boolean" ? sys.blockBelowCostPricing : false,
+    priceRoundingStep: Math.min(1000000, parseExactNum(sys.priceRoundingStep ?? cfg.priceRoundingStep, 1000)),
+    accountingFallbackCostPercent: Math.min(100, parseExactNum(sys.accountingFallbackCostPercent ?? cfg.accountingFallbackCostPercent, 70)),
+    accountingDefaultRangeDays: Math.max(1, Math.min(3650, parseExactNum(sys.accountingDefaultRangeDays ?? cfg.accountingDefaultRangeDays, 30) || 30)),
 
     maintenanceMode:
       typeof sys.maintenanceMode === "boolean"

@@ -1,5 +1,7 @@
 // File Path: app/api/accounting/route.ts
 import { revalidateStorefront } from "@/lib/revalidateStore";
+import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -15,51 +17,75 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, message: "دسترسی غیرمجاز." }, { status: 401 });
     }
 
-    const [prodsRes, ordersRes, logsRes] = await Promise.all([
-      supabaseAdmin.from("products").select("*").order("created_at", { ascending: false }),
-      supabaseAdmin.from("orders").select("*").order("created_at", { ascending: false }),
+    const [prodsRes, ordersRes, logsRes, siteRow] = await Promise.all([
+      supabaseAdmin.from("products").select("*").order("created_at", { ascending: false }).limit(2000),
+      supabaseAdmin.from("orders").select("*").order("created_at", { ascending: false }).limit(3000),
       supabaseAdmin
         .from("inventory_logs")
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(500),
+        .limit(2000),
+      getMasterSiteInfoRow().catch(() => null),
     ]);
+
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    const vatPercent = Math.max(0, Number(sys.vatPercent ?? 0));
+    const vatRate = vatPercent / 100;
+    const fallbackCostPercent = Math.max(0, Math.min(100, Number(sys.accountingFallbackCostPercent ?? 70)));
+    const fallbackCostRatio = fallbackCostPercent / 100;
+    const lowStockThreshold = Math.max(0, Number(sys.lowStockThreshold ?? 5));
+
+    const daysParam = req.nextUrl?.searchParams?.get("days");
+    const isAllRange = daysParam === "all";
+    const parsedDays = daysParam && !isAllRange ? Number(daysParam) : NaN;
+    const rangeDays = isAllRange
+      ? 0
+      : Number.isFinite(parsedDays) && parsedDays > 0
+      ? Math.min(3650, Math.round(parsedDays))
+      : Math.max(1, Number(sys.accountingDefaultRangeDays || 30));
 
     const products = (prodsRes.data || []).map(unpackProductRow);
     const orders = ordersRes.data || [];
     const logs = logsRes.data || [];
 
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-    const monthlyOrders = orders.filter(
-      (o: {
-        created_at?: string;
-        status?: string;
-        payment_status?: string;
-        items?: Array<{
-          productId?: string;
-          product_id?: string;
-          id?: string;
-          quantity?: number;
-          discount_price?: number;
-          price?: number;
-        }>;
-      }) => {
-        const orderDate = new Date(o.created_at || Date.now());
-        if (orderDate < thirtyDaysAgo) return false;
-        const st = String(o.status || "").toLowerCase();
-        const pst = String(o.payment_status || "").toLowerCase();
-        if (st === "cancelled" || pst === "failed" || pst === "cancelled") return false;
-        return (
-          ["paid", "processing", "shipped", "delivered"].includes(st) || pst === "paid"
-        );
+    // استخراج بهای خرید تاریخی هر سفارش از کاردکس خصوصی انبار (بدون افشای قیمت خرید در سفارش مشتری)
+    const historicalCostMap = new Map<string, number>();
+    for (const lg of logs) {
+      if (String(lg.change_type || "").toLowerCase() !== "sale") continue;
+      const cVal = Number(lg.cost_price);
+      if (!Number.isFinite(cVal) || cVal < 0) continue;
+      const pid = String(lg.product_id || "");
+      const note = String(lg.reference_note || "");
+      const oidMatch = note.match(/\[OID:([^\]]+)\]/);
+      if (oidMatch && oidMatch[1]) {
+        historicalCostMap.set(`${oidMatch[1]}::${pid}`, cVal);
       }
-    );
+      const ordNumMatch = note.match(/فاکتور\s+([^\s\[]+)/);
+      if (ordNumMatch && ordNumMatch[1]) {
+        historicalCostMap.set(`${ordNumMatch[1]}::${pid}`, cVal);
+      }
+    }
+
+    const cutoffDate = rangeDays > 0 ? new Date(Date.now() - rangeDays * 86400000) : null;
+
+    const monthlyOrders = orders.filter((o: any) => {
+      if (cutoffDate) {
+        const orderDate = new Date(o.created_at || Date.now());
+        if (orderDate < cutoffDate) return false;
+      }
+      const st = String(o.status || "").toLowerCase();
+      const pst = String(o.payment_status || "").toLowerCase();
+      if (st === "cancelled" || pst === "failed" || pst === "cancelled") return false;
+      return (
+        ["paid", "processing", "shipped", "delivered"].includes(st) || pst === "paid"
+      );
+    });
 
     const productFinancials = products.map((p: any) => {
       let unitsSoldMonthly = 0;
       let totalRevenueMonthly = 0;
+      let totalPurchaseCostMonthly = 0;
+      let totalVatMonthly = 0;
 
       const basePrice = Math.max(0, Number(p.price || 0));
       const discountPrice =
@@ -71,8 +97,26 @@ export async function GET(req: NextRequest) {
           : null;
       const sellingPrice = discountPrice !== null ? discountPrice : basePrice;
 
+      const purchasePrice =
+        p.purchase_price !== undefined && p.purchase_price !== null && Number(p.purchase_price) >= 0
+          ? Number(p.purchase_price)
+          : sellingPrice > 0
+          ? Math.round(sellingPrice * fallbackCostRatio)
+          : 0;
+
       monthlyOrders.forEach((o: any) => {
         const items = Array.isArray(o.items) ? o.items : [];
+        const orderSubtotal = Number(o.total_amount || 0);
+        const orderDiscount = Math.max(0, Number(o.discount_amount || 0));
+        const discountFactor =
+          orderSubtotal > 0 && orderDiscount > 0
+            ? Math.max(0, (orderSubtotal - orderDiscount) / orderSubtotal)
+            : 1;
+        const orderVatRate =
+          o.vat_percent !== undefined && o.vat_percent !== null && Number.isFinite(Number(o.vat_percent))
+            ? Math.max(0, Number(o.vat_percent)) / 100
+            : vatRate;
+
         items.forEach((item: any) => {
           if (String(item.productId || item.product_id || item.id) === String(p.id)) {
             const qty = Math.max(1, Number(item.quantity || 1));
@@ -80,31 +124,29 @@ export async function GET(req: NextRequest) {
             const unitSoldPrice = Number(
               item.discount_price || item.unit_price || item.price || sellingPrice || 0
             );
-            totalRevenueMonthly += unitSoldPrice * qty;
+            const lineNetRevenue = Math.round(unitSoldPrice * qty * discountFactor);
+            totalRevenueMonthly += lineNetRevenue;
+            totalVatMonthly += Math.round(lineNetRevenue * orderVatRate);
+
+            const histCost =
+              historicalCostMap.get(`${String(o.id || "")}::${String(p.id)}`) ??
+              historicalCostMap.get(`${String(o.order_number || "")}::${String(p.id)}`) ??
+              (item.purchase_price !== undefined && item.purchase_price !== null
+                ? Number(item.purchase_price)
+                : purchasePrice);
+            totalPurchaseCostMonthly += histCost * qty;
           }
         });
       });
 
-      const purchasePrice =
-        p.purchase_price !== undefined && p.purchase_price !== null && Number(p.purchase_price) >= 0
-          ? Number(p.purchase_price)
-          : sellingPrice > 0
-          ? Math.round(sellingPrice * 0.7)
-          : 0;
-
-      const vatPerUnit = sellingPrice > 0 ? Math.round(sellingPrice * 0.1) : 0;
-      const netSellingRevenuePerUnit = Math.max(0, sellingPrice - vatPerUnit);
-      const netProfitPerUnit =
-        sellingPrice > 0 ? Math.max(0, netSellingRevenuePerUnit - purchasePrice) : 0;
-
-      const totalPurchaseCostMonthly = unitsSoldMonthly * purchasePrice;
-      const totalVatMonthly = Math.round(totalRevenueMonthly * 0.1);
-      const totalNetProfitMonthly = Math.max(
-        0,
-        totalRevenueMonthly - totalVatMonthly - totalPurchaseCostMonthly
-      );
+      const vatPerUnit = sellingPrice > 0 ? Math.round(sellingPrice * vatRate) : 0;
+      const netSellingRevenuePerUnit = sellingPrice - vatPerUnit;
+      const netProfitPerUnit = sellingPrice > 0 ? netSellingRevenuePerUnit - purchasePrice : 0;
+      const totalNetProfitMonthly =
+        totalRevenueMonthly - totalVatMonthly - totalPurchaseCostMonthly;
       const profitMarginPercent =
         sellingPrice > 0 ? Math.round((netProfitPerUnit / sellingPrice) * 100) : 0;
+      const stockNum = Math.max(0, Number(p.stock ?? 0));
 
       return {
         id: String(p.id),
@@ -113,8 +155,10 @@ export async function GET(req: NextRequest) {
         brand: p.brand || "",
         category: p.category || "کالای دیجیتال",
         warranty: p.warranty || "",
-        stock: Math.max(0, Number(p.stock ?? 0)),
-        isAvailable: p.is_available !== false && Number(p.stock ?? 0) > 0,
+        stock: stockNum,
+        isAvailable: p.is_available !== false && stockNum > 0,
+        isLowStock: stockNum > 0 && stockNum <= lowStockThreshold,
+        isBelowCost: sellingPrice > 0 && purchasePrice > 0 && netProfitPerUnit < 0,
         basePrice,
         discountPrice,
         sellingPrice,
@@ -154,13 +198,29 @@ export async function GET(req: NextRequest) {
         0
       ),
       totalOrdersMonthlyCount: monthlyOrders.length,
+      lowStockCount: productFinancials.filter((p: any) => p.isLowStock).length,
+      outOfStockCount: productFinancials.filter((p: any) => p.stock === 0).length,
+      belowCostCount: productFinancials.filter((p: any) => p.isBelowCost).length,
+      lossProductsCount: productFinancials.filter((p: any) => p.totalNetProfitMonthly < 0).length,
+      rangeDays,
     };
 
     return NextResponse.json({
       success: true,
       summary,
+      appliedSettings: {
+        vatPercent,
+        lowStockThreshold,
+        pendingOrderExpiryMinutes: sys.pendingOrderExpiryMinutes,
+        minProfitMarginPercent: sys.minProfitMarginPercent,
+        blockBelowCostPricing: sys.blockBelowCostPricing,
+        priceRoundingStep: sys.priceRoundingStep,
+        accountingFallbackCostPercent: fallbackCostPercent,
+        accountingDefaultRangeDays: sys.accountingDefaultRangeDays,
+        rangeDays,
+      },
       productFinancials,
-      inventoryLogs: logs,
+      inventoryLogs: logs.slice(0, 500),
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

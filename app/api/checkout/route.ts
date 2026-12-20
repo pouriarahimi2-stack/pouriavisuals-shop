@@ -553,6 +553,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const fallbackCostRatio =
+      Math.max(0, Math.min(100, Number(sysRules.accountingFallbackCostPercent ?? 70))) / 100;
     for (const item of verifiedItems) {
       const prodId = String(item.id || item.productId || "");
       const qty = Math.max(1, Number(item.quantity || 1));
@@ -560,16 +562,45 @@ export async function POST(req: NextRequest) {
       if (!prodRow) continue;
 
       try {
-        const currentStock = Number(prodRow.stock ?? 0);
+        const currentStock = Math.max(0, Number(prodRow.stock ?? 0));
         const nextStock = Math.max(0, currentStock - qty);
-        await supabaseAdmin
+        const nowTs = new Date().toISOString();
+        const { data: lockedRow } = await supabaseAdmin
           .from("products")
           .update({
             stock: nextStock,
             is_available: nextStock > 0,
-            updated_at: new Date().toISOString(),
+            updated_at: nowTs,
           })
-          .eq("id", prodRow.id);
+          .eq("id", prodRow.id)
+          .eq("stock", currentStock)
+          .select("id")
+          .maybeSingle();
+
+        if (!lockedRow) {
+          const { data: liveRow } = await supabaseAdmin
+            .from("products")
+            .select("stock")
+            .eq("id", prodRow.id)
+            .maybeSingle();
+          const liveStock = Math.max(0, Number(liveRow?.stock ?? currentStock));
+          const safeNext = Math.max(0, liveStock - qty);
+          await supabaseAdmin
+            .from("products")
+            .update({
+              stock: safeNext,
+              is_available: safeNext > 0,
+              updated_at: nowTs,
+            })
+            .eq("id", prodRow.id);
+        }
+
+        const frozenUnitCost =
+          prodRow.purchase_price !== undefined &&
+          prodRow.purchase_price !== null &&
+          Number(prodRow.purchase_price) >= 0
+            ? Number(prodRow.purchase_price)
+            : Math.round(Number(item.price || prodRow.price || 0) * fallbackCostRatio);
 
         await supabaseAdmin.from("inventory_logs").insert([
           {
@@ -582,13 +613,10 @@ export async function POST(req: NextRequest) {
             product_title: prodRow.title || prodRow.name || item.title,
             change_type: "sale",
             quantity: qty,
-            cost_price: Number(
-              prodRow.purchase_price ||
-                Math.round(Number(prodRow.price || 0) * 0.7)
-            ),
+            cost_price: frozenUnitCost,
             supplier: "فروش آنلاین سایت",
-            reference_note: "کسر خودکار بابت فاکتور " + orderNumber,
-            created_at: new Date().toISOString(),
+            reference_note: `کسر خودکار بابت فاکتور ${orderNumber} [OID:${String(savedOrder?.id || "")}]`,
+            created_at: nowTs,
           },
         ]);
       } catch {}

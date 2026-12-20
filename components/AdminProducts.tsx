@@ -2,6 +2,7 @@
 "use client";
 
 import TelegramImporterModal from "@/components/admin/TelegramImporterModal";
+import { fetchProductsCached, invalidateProductsCache } from "@/lib/clientFetchCache";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
@@ -363,8 +364,7 @@ export function AdminProducts(_props: any = {}) {
 
   const fetchCatalog = useCallback(async () => {
     try {
-      const res = await fetch("/api/products?t=" + Date.now(), { cache: "no-store" });
-      const json = await res.json();
+      const json = await fetchProductsCached();
       const list: FullCatalogProduct[] = (json.data || json.products || []).map((p: any) => ({
         ...p,
         price: Number(p.price || 0),
@@ -557,6 +557,7 @@ export function AdminProducts(_props: any = {}) {
         meta_title: String(editForm.meta_title || "").trim(),
         meta_description: String(editForm.meta_description || "").trim(),
       };
+      invalidateProductsCache();
       const res = await fetch("/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -611,6 +612,7 @@ export function AdminProducts(_props: any = {}) {
     let done = 0;
     for (const id of ids) {
       try {
+        invalidateProductsCache();
         await fetch(`/api/products?id=${id}`, { method: "DELETE" });
       } catch {}
       done++;
@@ -631,6 +633,7 @@ export function AdminProducts(_props: any = {}) {
     soundEngine.playClick();
     setDeleting(true);
     try {
+      invalidateProductsCache();
       const res = await fetch(`/api/products?id=${deleteTarget.id}`, { method: "DELETE" });
       if (res.ok) {
         soundEngine.playSuccess();

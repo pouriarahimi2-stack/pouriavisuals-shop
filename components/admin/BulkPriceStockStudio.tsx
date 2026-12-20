@@ -1,6 +1,7 @@
 "use client";
 // File Path: components/admin/BulkPriceStockStudio.tsx
 import React, { useState, useEffect } from "react";
+import { fetchProductsCached, invalidateProductsCache } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 
 export default function BulkPriceStockStudio() {
@@ -17,27 +18,50 @@ export default function BulkPriceStockStudio() {
   const [roundPrices, setRoundPrices] = useState<boolean>(true);
   const [processing, setProcessing] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [activeRules, setActiveRules] = useState({
+    priceRoundingStep: 1000,
+    blockBelowCostPricing: false,
+    minProfitMarginPercent: 0,
+  });
 
   useEffect(() => {
-    fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
-      .then((r) => r.json())
-      .then((json) => {
-        const list = json.products || json.data || [];
-        const arr = Array.isArray(list) ? list : [];
-        const set = new Set<string>();
-        const counts: Record<string, number> = {};
-        arr.forEach((p: any) => {
-          if (p.category) {
-            const cat = String(p.category).trim();
-            set.add(cat);
-            counts[cat] = (counts[cat] || 0) + 1;
-          }
-        });
-        setCategories(Array.from(set));
-        setCategoryCounts(counts);
-        setTotalProductsCount(arr.length);
+    const syncCounts = (force = false) => {
+      fetchProductsCached({ force })
+        .then((json) => {
+          const list = json.products || json.data || [];
+          const arr = Array.isArray(list) ? list : [];
+          const set = new Set<string>();
+          const counts: Record<string, number> = {};
+          arr.forEach((p: any) => {
+            if (p.category) {
+              const cat = String(p.category).trim();
+              set.add(cat);
+              counts[cat] = (counts[cat] || 0) + 1;
+            }
+          });
+          setCategories(Array.from(set));
+          setCategoryCounts(counts);
+          setTotalProductsCount(arr.length);
+        })
+        .catch(() => {});
+    };
+    syncCounts(false);
+    fetch("/api/admin/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const s = j?.settings;
+        if (s) {
+          setActiveRules({
+            priceRoundingStep: Number(s.priceRoundingStep ?? 1000),
+            blockBelowCostPricing: Boolean(s.blockBelowCostPricing),
+            minProfitMarginPercent: Number(s.minProfitMarginPercent ?? 0),
+          });
+        }
       })
       .catch(() => {});
+    const onUpd = () => syncCounts(true);
+    window.addEventListener("products_updated", onUpd);
+    return () => window.removeEventListener("products_updated", onUpd);
   }, []);
 
   const handleRunBulkOperation = async (customPct?: number) => {
@@ -75,15 +99,15 @@ export default function BulkPriceStockStudio() {
           fixedChange,
           stockValue,
           roundPrices,
+          roundingStep: activeRules.priceRoundingStep,
         }),
       });
       const json = await res.json();
       if (res.ok && json.success) {
         soundEngine.playSuccess();
         setFeedback({ type: "ok", text: json.message });
-        setTimeout(() => {
-          window.location.reload();
-        }, 1200);
+        invalidateProductsCache();
+        window.dispatchEvent(new Event("products_updated"));
       } else {
         setFeedback({
           type: "err",
@@ -108,7 +132,9 @@ export default function BulkPriceStockStudio() {
             <span>⚡</span> بخش مدیریتی تغییر دسته‌جمعی قیمت‌ها و موجودی انبار (Bulk Price & Stock Studio)
           </h2>
           <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-            افزایش یا کاهش درصدی/ریالی قیمت کل محصولات یا یک دسته‌بندی خاص با رند شدن خودکار به هزار تومان
+            افزایش یا کاهش درصدی/ریالی قیمت و موجودی با قوانین زنده پنل
+            { ` • رندسازی: ${activeRules.priceRoundingStep > 0 ? activeRules.priceRoundingStep.toLocaleString("fa-IR") + " ت" : "خاموش"}`}
+            { activeRules.blockBelowCostPricing ? ` • 🛡️ گارد سود فعال (حداقل ${activeRules.minProfitMarginPercent}%)` : " • 🛡️ گارد زیر قیمت خرید: غیرفعال"}
           </p>
         </div>
 

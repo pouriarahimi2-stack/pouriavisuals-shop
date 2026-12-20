@@ -393,3 +393,49 @@ export async function fetchVpnCheckCached(options?: {
   });
   return reqPromise;
 }
+
+// ─── Package 5: Shared /api/products deduplication for admin product & bulk panels ───
+const DEFAULT_PRODUCTS_TTL_MS = 2500;
+let productsCache: { ts: number; value: Record<string, any> } | null = null;
+let productsInFlight: Promise<Record<string, any>> | null = null;
+
+export function invalidateProductsCache(): void {
+  productsCache = null;
+  productsInFlight = null;
+}
+
+export async function fetchProductsCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<Record<string, any>> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_PRODUCTS_TTL_MS;
+
+  if (!force && productsCache && Date.now() - productsCache.ts < ttlMs) {
+    return productsCache.value;
+  }
+  if (!force && productsInFlight) {
+    return productsInFlight;
+  }
+
+  const run = async (): Promise<Record<string, any>> => {
+    try {
+      const res = await fetch("/api/products?t=" + Date.now(), { cache: "no-store" });
+      const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+      if (res.ok && json) {
+        productsCache = { ts: Date.now(), value: json };
+        return json;
+      }
+      return productsCache ? productsCache.value : { success: false, products: [], data: [] };
+    } catch {
+      return productsCache ? productsCache.value : { success: false, products: [], data: [] };
+    }
+  };
+
+  const p = run();
+  productsInFlight = p;
+  p.finally(() => {
+    if (productsInFlight === p) productsInFlight = null;
+  });
+  return p;
+}

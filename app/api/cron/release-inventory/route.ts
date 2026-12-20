@@ -1,5 +1,7 @@
 // File Path: app/api/cron/release-inventory/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { normalizeSystemSettings } from "@/lib/systemSettings";
 import { releaseExpiredPendingOrders } from "@/lib/inventoryReleaser";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
 
@@ -18,8 +20,11 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const siteRow = await getMasterSiteInfoRow().catch(() => null);
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    const configuredExpiry = Math.max(1, Number(sys.pendingOrderExpiryMinutes || 15));
     const result = await releaseExpiredPendingOrders({
-      maxAgeMinutes: 15,
+      maxAgeMinutes: configuredExpiry,
       bypassThrottle: true,
     });
 
@@ -55,8 +60,11 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
+    const siteRow = await getMasterSiteInfoRow().catch(() => null);
+    const sys = normalizeSystemSettings(siteRow?.homepage_layout_config || {}, siteRow);
+    const defaultExpiry = Math.max(1, Number(sys.pendingOrderExpiryMinutes || 15));
     const maxAgeMinutes =
-      body.maxAgeMinutes !== undefined ? Math.max(0, Number(body.maxAgeMinutes)) : 15;
+      body.maxAgeMinutes !== undefined ? Math.max(0, Number(body.maxAgeMinutes)) : defaultExpiry;
 
     const result = await releaseExpiredPendingOrders({
       maxAgeMinutes,
@@ -70,7 +78,7 @@ export async function POST(req: NextRequest) {
         message:
           maxAgeMinutes === 0
             ? "هیچ سفارش پرداخت‌نشده معلقی در انبار رزرو نیست."
-            : "هیچ سفارش منقضی‌شده‌ای (بیش از ۱۵ دقیقه) یافت نشد.",
+            : `هیچ سفارش منقضی‌شده‌ای (بیش از ${maxAgeMinutes} دقیقه) یافت نشد.`,
       });
     }
 

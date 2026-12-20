@@ -1,7 +1,7 @@
 // File Path: components/AdminInventoryManager.tsx
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import OrderManager from "@/components/admin/OrderManager";
@@ -87,8 +87,32 @@ export function AdminInventoryManager({
   const [selectedProdId, setSelectedProdId] = useState("");
   const [stockDelta, setStockDelta] = useState<number>(10);
   const [purchaseCostInput, setPurchaseCostInput] = useState<number | "">("");
-  const [supplierInput] = useState("تأمین‌کننده رسمی");
+  const [supplierInput, setSupplierInput] = useState("تأمین‌کننده رسمی");
   const [noteInput, setNoteInput] = useState("");
+  const [rangeDays, setRangeDays] = useState<string>("30");
+  const rangeDaysRef = useRef<string>("30");
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [savingControls, setSavingControls] = useState(false);
+  const [appliedSettings, setAppliedSettings] = useState({
+    vatPercent: 10,
+    lowStockThreshold: 5,
+    pendingOrderExpiryMinutes: 15,
+    minProfitMarginPercent: 0,
+    blockBelowCostPricing: false,
+    priceRoundingStep: 1000,
+    accountingFallbackCostPercent: 70,
+    accountingDefaultRangeDays: 30,
+  });
+  const [controlsForm, setControlsForm] = useState({
+    vatPercent: 10,
+    lowStockThreshold: 5,
+    pendingOrderExpiryMinutes: 15,
+    minProfitMarginPercent: 0,
+    blockBelowCostPricing: false,
+    priceRoundingStep: 1000,
+    accountingFallbackCostPercent: 70,
+    accountingDefaultRangeDays: 30,
+  });
   const [submittingStock, setSubmittingStock] = useState(false);
 
   const [confirmRestockModal, setConfirmRestockModal] = useState<{
@@ -121,13 +145,28 @@ export function AdminInventoryManager({
     } catch {}
   }, []);
 
-  const fetchAccountingData = useCallback(async () => {
+  const fetchAccountingData = useCallback(async (daysOverride?: string) => {
     try {
-      const res = await fetch("/api/accounting?t=" + Date.now(), {
+      const activeDays = daysOverride !== undefined ? daysOverride : rangeDaysRef.current;
+      const res = await fetch(`/api/accounting?days=${encodeURIComponent(activeDays)}&t=${Date.now()}`, {
         cache: "no-store",
       });
       const json = await res.json();
       if (json.success) {
+        if (json.appliedSettings) {
+          const nextCfg = {
+            vatPercent: Number(json.appliedSettings.vatPercent ?? 10),
+            lowStockThreshold: Number(json.appliedSettings.lowStockThreshold ?? 5),
+            pendingOrderExpiryMinutes: Number(json.appliedSettings.pendingOrderExpiryMinutes ?? 15),
+            minProfitMarginPercent: Number(json.appliedSettings.minProfitMarginPercent ?? 0),
+            blockBelowCostPricing: Boolean(json.appliedSettings.blockBelowCostPricing),
+            priceRoundingStep: Number(json.appliedSettings.priceRoundingStep ?? 1000),
+            accountingFallbackCostPercent: Number(json.appliedSettings.accountingFallbackCostPercent ?? 70),
+            accountingDefaultRangeDays: Number(json.appliedSettings.accountingDefaultRangeDays ?? 30),
+          };
+          setAppliedSettings(nextCfg);
+          setControlsForm(nextCfg);
+        }
         const list: ProductFinancialRow[] = json.productFinancials || [];
         setItems(list);
         if (json.summary) setSummary(json.summary);
@@ -732,7 +771,7 @@ export function AdminInventoryManager({
         </div>
         <div className="p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-1 shadow-sm">
           <span className="text-[var(--text-secondary)] font-bold">
-            فروش ناخالص ۳۰ روز اخیر:
+            فروش ناخالص ({rangeDays === "all" ? "کل تاریخچه" : `${rangeDays} روز اخیر`}):
           </span>
           <span className="text-lg sm:text-sm md:text-xl font-black font-mono text-emerald-500 block">
             {summary.totalMonthlySalesGross.toLocaleString("fa-IR")} ت
@@ -743,7 +782,7 @@ export function AdminInventoryManager({
         </div>
         <div className="p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-1 shadow-sm">
           <span className="text-[var(--text-secondary)] font-bold">
-            مالیات بر ارزش افزوده (۱۰٪):
+            مالیات بر ارزش افزوده ({appliedSettings.vatPercent.toLocaleString("fa-IR")}٪):
           </span>
           <span className="text-lg sm:text-sm md:text-xl font-black font-mono text-amber-500 block">
             {summary.totalMonthlyVAT.toLocaleString("fa-IR")} ت
@@ -756,13 +795,118 @@ export function AdminInventoryManager({
           <span className="text-[var(--text-secondary)] font-bold">
             سود خالص قطعی ماهانه:
           </span>
-          <span className="text-lg sm:text-sm md:text-xl font-black font-mono text-indigo-400 block">
-            {summary.totalMonthlyNetProfit.toLocaleString("fa-IR")} ت
+          <span className={"text-lg sm:text-sm md:text-xl font-black font-mono block " + (summary.totalMonthlyNetProfit < 0 ? "text-rose-500" : "text-indigo-400")}>
+            {summary.totalMonthlyNetProfit < 0 ? "⚠️ زیان " : ""}{summary.totalMonthlyNetProfit.toLocaleString("fa-IR")} ت
           </span>
           <span className="text-[10px] text-slate-400">
-            پس از کسر بهای خرید و مالیات
+            پس از کسر بهای خرید واقعی و مالیات
           </span>
         </div>
+      </div>
+
+      <div className="p-4 sm:p-5 rounded-3xl bg-[var(--modal-bg)] border border-[var(--accent-blue)]/35 shadow-sm space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-black text-[var(--accent-blue)]">🎛️ مرکز کنترل زنده قوانین مالی، انبار و قیمت‌گذاری</span>
+            <div className="flex items-center gap-1 bg-[var(--input-bg)] p-1 rounded-xl border border-[var(--card-border)]">
+              {[{ k: "7", l: "۷ روز" }, { k: "30", l: "۳۰ روز" }, { k: "90", l: "۹۰ روز" }, { k: "365", l: "۱ سال" }, { k: "all", l: "کل" }].map((opt) => (
+                <button
+                  key={opt.k}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setRangeDays(opt.k);
+                    rangeDaysRef.current = opt.k;
+                    fetchAccountingData(opt.k);
+                  }}
+                  className={"px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition " + (rangeDays === opt.k ? "bg-[var(--accent-blue)] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]")}
+                >
+                  {opt.l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { soundEngine.playClick(); setControlsOpen((v) => !v); }}
+            className="px-3.5 py-2 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] hover:border-[var(--accent-blue)] font-black cursor-pointer transition"
+          >
+            {controlsOpen ? "بستن پنل تنظیمات ▲" : "⚙️ تنظیم قوانین مالی و انبار ▼"}
+          </button>
+        </div>
+
+        {controlsOpen && (
+          <div className="pt-3 border-t border-[var(--card-border)] space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">درصد مالیات ارزش افزوده (%):</label>
+                <input type="number" min={0} max={100} value={controlsForm.vatPercent} onChange={(e) => setControlsForm((f) => ({ ...f, vatPercent: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">آستانه هشدار کمبود موجودی (عدد):</label>
+                <input type="number" min={0} max={1000} value={controlsForm.lowStockThreshold} onChange={(e) => setControlsForm((f) => ({ ...f, lowStockThreshold: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">انقضای رزرو سبد پرداخت‌نشده (دقیقه):</label>
+                <input type="number" min={1} max={1440} value={controlsForm.pendingOrderExpiryMinutes} onChange={(e) => setControlsForm((f) => ({ ...f, pendingOrderExpiryMinutes: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">پله رند کردن قیمت در تغییرات گروهی:</label>
+                <select value={controlsForm.priceRoundingStep} onChange={(e) => setControlsForm((f) => ({ ...f, priceRoundingStep: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none cursor-pointer">
+                  <option value={0}>بدون رندسازی (دقیق)</option>
+                  <option value={1000}>۱٬۰۰۰ تومان</option>
+                  <option value={5000}>۵٬۰۰۰ تومان</option>
+                  <option value={10000}>۱۰٬۰۰۰ تومان</option>
+                  <option value={50000}>۵۰٬۰۰۰ تومان</option>
+                </select>
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">حداقل حاشیه سود مجاز (%):</label>
+                <input type="number" min={0} max={500} value={controlsForm.minProfitMarginPercent} onChange={(e) => setControlsForm((f) => ({ ...f, minProfitMarginPercent: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">بهای خرید تخمینی برای کالای بدون قیمت خرید (%):</label>
+                <input type="number" min={0} max={100} value={controlsForm.accountingFallbackCostPercent} onChange={(e) => setControlsForm((f) => ({ ...f, accountingFallbackCostPercent: Number(e.target.value) }))} className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none" />
+              </div>
+              <div className="sm:col-span-2 flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)]">
+                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                  <input type="checkbox" checked={controlsForm.blockBelowCostPricing} onChange={(e) => setControlsForm((f) => ({ ...f, blockBelowCostPricing: e.target.checked }))} className="w-4 h-4 accent-emerald-500 cursor-pointer" />
+                  <span>🛡️ جلوگیری از تغییر قیمت گروهی زیر قیمت خرید / کمتر از حداقل سود</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={savingControls}
+                  onClick={async () => {
+                    soundEngine.playClick();
+                    setSavingControls(true);
+                    try {
+                      const res = await fetch("/api/admin/settings", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(controlsForm),
+                      });
+                      const j = await res.json();
+                      if (res.ok && j.success) {
+                        soundEngine.playSuccess();
+                        notify("✓ قوانین مالی، انبار و قیمت‌گذاری با موفقیت در دیتابیس ذخیره شد.");
+                        await fetchAccountingData(rangeDaysRef.current);
+                      } else {
+                        notify(j.message || "خطا در ذخیره تنظیمات.", "error");
+                      }
+                    } catch {
+                      notify("خطا در ارتباط با سرور.", "error");
+                    } finally {
+                      setSavingControls(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {savingControls ? "در حال ذخیره..." : "💾 ذخیره قوانین"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {activeSubTab === "orders" && <OrderManager />}
@@ -848,6 +992,16 @@ export function AdminInventoryManager({
                 </button>
               </div>
             </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">نام تأمین‌کننده / منبع خرید:</label>
+                <input type="text" value={supplierInput} onChange={(e) => setSupplierInput(e.target.value)} placeholder="مثلاً: پخش مستقیم تهران / واردات مستقیم" className="w-full p-2.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-[var(--accent-blue)]" />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">شماره فاکتور خرید یا دلیل اصلاح موجودی:</label>
+                <input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="مثلاً: فاکتور شماره ۱۴۰۵-۸۲ یا انبارگردانی" className="w-full p-2.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-[var(--accent-blue)]" />
+              </div>
+            </div>
           </form>
 
           <div className="p-5 sm:p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl space-y-4">
@@ -868,13 +1022,13 @@ export function AdminInventoryManager({
                 <button
                   type="button"
                   disabled={releasingExpired}
-                  onClick={() => handleManualReleaseReservations(15)}
+                  onClick={() => handleManualReleaseReservations(appliedSettings.pendingOrderExpiryMinutes)}
                   className="px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 hover:bg-amber-500 hover:text-slate-950 font-black cursor-pointer transition disabled:opacity-50"
                   title="آزادسازی موجودی سفارش‌های پرداخت‌نشده که بیش از ۱۵ دقیقه از ثبت آن‌ها گذشته است"
                 >
                   {releasingExpired
                     ? "⏳ در حال آزادسازی..."
-                    : "🔓 آزادسازی رزروهای منقضی (+۱۵د)"}
+                    : `🔓 آزادسازی رزروهای منقضی (+${appliedSettings.pendingOrderExpiryMinutes}د)`}
                 </button>
 
                 <button
@@ -1001,15 +1155,14 @@ export function AdminInventoryManager({
                               </div>
                             )}
                           </td>
-                          <td className="p-3 font-mono text-emerald-400">
-                            {p.netProfitPerUnit.toLocaleString("fa-IR")} ت (
-                            {p.profitMarginPercent}%)
+                          <td className={"p-3 font-mono font-bold " + (p.netProfitPerUnit < 0 ? "text-rose-500" : "text-emerald-400")}>
+                            {p.netProfitPerUnit < 0 ? "⚠️ زیان " : ""}{p.netProfitPerUnit.toLocaleString("fa-IR")} ت ({p.profitMarginPercent}%)
                           </td>
                           <td className="p-3 text-center font-mono font-bold">
                             {p.unitsSoldMonthly}
                           </td>
-                          <td className="p-3 font-mono font-black text-indigo-400">
-                            {p.totalNetProfitMonthly.toLocaleString("fa-IR")} ت
+                          <td className={"p-3 font-mono font-black " + (p.totalNetProfitMonthly < 0 ? "text-rose-500" : "text-indigo-400")}>
+                            {p.totalNetProfitMonthly < 0 ? "⚠️ " : ""}{p.totalNetProfitMonthly.toLocaleString("fa-IR")} ت
                           </td>
                           <td className="p-3 text-center">
                             <button

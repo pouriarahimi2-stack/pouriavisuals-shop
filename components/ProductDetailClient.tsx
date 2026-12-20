@@ -274,7 +274,7 @@ export default function ProductDetailClient({
                 border: "1px solid var(--glass-border)",
               }}
             >
-              <img
+              <img loading="lazy" decoding="async"
                 src={allImages[selectedImg]}
                 className="w-full h-full object-contain transition-transform duration-500 hover:scale-105"
                 alt={product.title}
@@ -311,7 +311,7 @@ export default function ProductDetailClient({
                     }}
                     aria-label={`نمایش تصویر ${idx + 1}`}
                   >
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={img}
                       className="w-full h-full object-contain"
                       alt=""

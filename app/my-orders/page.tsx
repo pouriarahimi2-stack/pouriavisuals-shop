@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { adminConfirm } from "@/lib/adminDialog";
 import Link from "next/link";
 import { soundEngine } from "@/lib/soundEngine";
 import { formatPrice } from "@/lib/formatters";
@@ -88,7 +89,7 @@ export default function MyOrdersPage() {
   }, [phone, fetchCustomerOrders]);
 
   const handleCancelUnpaid = async (ord: OrderItem) => {
-    if (!confirm("آیا از لغو و حذف این سفارش پرداخت‌نشده اطمینان دارید؟"))
+    if (!(await adminConfirm("آیا از لغو و حذف این سفارش پرداخت‌نشده اطمینان دارید؟")))
       return;
     soundEngine.playClick();
     setDeletingId(ord.id);

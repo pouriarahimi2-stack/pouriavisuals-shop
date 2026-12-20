@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import AdminDialogHost from "@/components/admin/AdminDialogHost";
 import { fetchAdminAuthCached } from "@/lib/clientFetchCache";
 import { usePathname } from "next/navigation";
 import Header from "@/components/Header";
@@ -80,6 +81,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
         </a>
         <VpnGuardModal />
         {!isAdminRoute && <CookieConsentBanner />}
+        {!isAdminRoute && <AdminDialogHost />}
         <div
           className="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] transition-colors duration-300"
           style={{ overflowX: "hidden" }}

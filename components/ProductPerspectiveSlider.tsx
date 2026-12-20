@@ -110,7 +110,7 @@ export default function ProductPerspectiveSlider({
           className="absolute inset-0 z-0 pointer-events-none"
           style={{ opacity: sliderConfig.opacity / 100 }}
         >
-          <img
+          <img loading="lazy" decoding="async"
             src={
               sliderConfig.customBg
                 ? toSafeImgUrl(sliderConfig.customBg)
@@ -129,7 +129,7 @@ export default function ProductPerspectiveSlider({
           className="relative z-10 w-full h-full flex flex-col md:flex-row items-center justify-between px-8 sm:px-14 py-8 pb-14 gap-6 md:gap-12 animate-fadeIn"
         >
           <div className="w-44 h-44 md:w-64 md:h-64 flex items-center justify-center shrink-0">
-            <img
+            <img loading="lazy" decoding="async"
               src={toSafeImgUrl(activeProd.image_url || activeProd.image)}
               className="w-full h-full object-contain drop-shadow-2xl transition-transform duration-500 hover:scale-105"
               alt={activeProd.title}

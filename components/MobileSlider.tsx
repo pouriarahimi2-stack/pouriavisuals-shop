@@ -171,7 +171,7 @@ export default function MobileSlider({ slides, config = {} }: Props) {
           border: "1px solid rgba(255,255,255,0.10)",
           padding: "8px",
         }}>
-          <img
+          <img loading="lazy" decoding="async"
             src={slide.image || "/placeholder.png"}
             alt={slide.title}
             style={{

@@ -494,7 +494,7 @@ export default function ContactDock() {
                     </label>
                     <div className="flex items-center gap-2">
                       {captchaImage ? (
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={captchaImage}
                           alt="captcha"
                           className="h-12 rounded-xl border border-[var(--card-border)] shrink-0"
@@ -606,7 +606,7 @@ export default function ContactDock() {
                               {String(m.attachmentUrl).startsWith(
                                 "data:image/"
                               ) ? (
-                                <img
+                                <img loading="lazy" decoding="async"
                                   src={m.attachmentUrl}
                                   alt=""
                                   className="max-h-36 rounded-xl border border-white/20 object-contain"

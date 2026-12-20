@@ -206,7 +206,7 @@ export default function CartDrawer() {
                       <Trash2 size={13} />
                     </button>
                     <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] bg-[var(--modal-bg)] rounded-2xl p-1.5 shrink-0 border border-[var(--card-border)] flex items-center justify-center overflow-hidden">
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={item.image || "/placeholder.png"}
                         alt={item.title}
                         className="w-full h-full object-contain"

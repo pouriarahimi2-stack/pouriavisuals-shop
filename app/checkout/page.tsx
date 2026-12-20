@@ -1054,7 +1054,7 @@ export default function CheckoutPage() {
                   className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)]"
                 >
                   {(item.image || item.image_url) && (
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={item.image || item.image_url}
                       alt={item.title || ""}
                       className="w-11 h-11 rounded-xl object-contain bg-[var(--modal-bg)] p-1 border border-[var(--card-border)] flex-shrink-0"

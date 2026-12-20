@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense, useCallback } from "react";
+import { adminAlert, adminConfirm } from "@/lib/adminDialog";
 import { fetchSiteInfoCached, subscribeSiteInfoCache, fetchUserSessionCached, invalidateUserSessionCache } from "@/lib/clientFetchCache";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -451,7 +452,7 @@ function AccountDashboardContent() {
     e?: React.MouseEvent
   ) => {
     if (e) e.stopPropagation();
-    if (!confirm("آیا از لغو و حذف این سفارش پرداخت‌نشده اطمینان دارید؟"))
+    if (!(await adminConfirm("آیا از لغو و حذف این سفارش پرداخت‌نشده اطمینان دارید؟")))
       return;
     soundEngine.playClick();
     setDeletingOrderId(ord.id);
@@ -476,10 +477,10 @@ function AccountDashboardContent() {
         fetchCustomerOrders(cleanPhone, user);
         fetchWalletBalance(cleanPhone);
       } else {
-        alert(json.message || "خطا در حذف سفارش.");
+        adminAlert(json.message || "خطا در حذف سفارش.");
       }
     } catch {
-      alert("خطا در ارتباط با سرور.");
+      adminAlert("خطا در ارتباط با سرور.");
     } finally {
       setDeletingOrderId(null);
     }
@@ -914,7 +915,7 @@ function AccountDashboardContent() {
                 type="button"
                 disabled={delSubmitting || !user?.phone}
                 onClick={async () => {
-                  if (!confirm("آیا از ثبت درخواست حذف کامل اطلاعات شخصی خود اطمینان دارید؟")) return;
+                  if (!(await adminConfirm("آیا از ثبت درخواست حذف کامل اطلاعات شخصی خود اطمینان دارید؟"))) return;
                   setDelSubmitting(true);
                   setDelResultMsg(null);
                   try {

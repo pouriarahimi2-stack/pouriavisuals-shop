@@ -88,7 +88,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
           <main
             className={[
               "flex-1 w-full",
-              !isAdminRoute ? "pt-20 sm:pt-24 md:pt-28 pb-4 md:pb-8" : "",
+              !isAdminRoute ? "min-h-screen pt-20 sm:pt-24 md:pt-28 pb-4 md:pb-8" : "",
             ].join(" ")}
           >
             <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>

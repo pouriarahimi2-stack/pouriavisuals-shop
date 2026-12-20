@@ -46,13 +46,15 @@ export function ClientLayoutEnhancer({ children }: { children?: React.ReactNode 
     const device = getDeviceType();
     const { referrer, utm_source } = getTrafficSource();
 
-    fetch("/api/analytics/device", {
-      method:  "POST",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ device, event: "view", referrer, utm_source }),
-      // keepalive تا در unload هم ارسال بشه
-      keepalive: true,
-    }).catch(() => {});
+    const timer = setTimeout(() => {
+      fetch("/api/analytics/device", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device, event: "view", referrer, utm_source }),
+        keepalive: true,
+      }).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
   }, [pathname]);
 
   // ─── form memory persistence ───

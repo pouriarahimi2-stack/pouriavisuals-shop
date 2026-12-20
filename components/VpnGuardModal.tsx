@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchVpnCheckCached } from "@/lib/clientFetchCache";
 import { usePathname } from "next/navigation";
 import { soundEngine } from "@/lib/soundEngine";
 import { useSiteInfo } from "@/context/SiteInfoContext";
@@ -26,18 +27,24 @@ export default function VpnGuardModal() {
     } catch {}
   }, []);
 
-  const checkConnection = useCallback(async () => {
+  const checkConnection = useCallback(async (evOrForce?: unknown) => {
     if (isAdminRoute) {
       setVpnDetected(false);
       return;
     }
+    const isForced = evOrForce === true || (Boolean(evOrForce) && typeof evOrForce === "object");
+    if (!isForced) {
+      try {
+        if (sessionStorage.getItem(DISMISS_STORAGE_KEY) === "true") {
+          setDismissed(true);
+          return;
+        }
+      } catch {}
+    }
     setChecking(true);
     try {
-      const res = await fetch("/api/security/vpn-check?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await fetchVpnCheckCached({ force: isForced });
+      if (data.ok) {
         setVpnDetected(Boolean(data.isVpn));
       }
     } catch {
@@ -47,13 +54,17 @@ export default function VpnGuardModal() {
   }, [isAdminRoute]);
 
   useEffect(() => {
-    checkConnection();
-    const onFocus = () => checkConnection();
+    if (isAdminRoute || dismissed) return;
+    const initTimer = setTimeout(() => {
+      checkConnection(false);
+    }, 1200);
+    const onFocus = () => checkConnection(false);
     window.addEventListener("focus", onFocus);
     return () => {
+      clearTimeout(initTimer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [checkConnection]);
+  }, [checkConnection, isAdminRoute, dismissed]);
 
   const handleDismiss = () => {
     soundEngine.playClick();

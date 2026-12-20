@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { fetchCategoriesCached, fetchPublicCouponsCached, fetchUserSessionCached, invalidateUserSessionCache } from "@/lib/clientFetchCache";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
@@ -185,18 +186,7 @@ export default function Header() {
 
   const loadDynamicCategories = useCallback(async () => {
     try {
-      const res = await fetch("/api/categories?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const rawCats = Array.isArray(json.categories)
-        ? json.categories
-        : Array.isArray(json.data)
-        ? json.data
-        : Array.isArray(json)
-        ? json
-        : [];
+      const rawCats = await fetchCategoriesCached();
       const parsed: DynamicCategoryItem[] = rawCats
         .map((c: any) => {
           if (typeof c === "string") return { name: c.trim() };
@@ -458,12 +448,8 @@ export default function Header() {
 
   const syncAnnouncements = useCallback(async () => {
     try {
-      const res = await fetch(`/api/public/coupons?t=${Date.now()}`, {
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const activeCoupons = Array.isArray(json.coupons) ? json.coupons : [];
+      const activeCoupons = await fetchPublicCouponsCached();
+      if (Array.isArray(activeCoupons)) {
 
         setActiveCouponCodes(
           new Set(
@@ -673,8 +659,7 @@ export default function Header() {
     }
     const hasLocal = syncUserSession();
     if (!hasLocal) {
-      fetch("/api/user/session", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      fetchUserSessionCached()
         .then((json) => {
           if (json?.authenticated && json?.user) {
             localStorage.setItem(
@@ -693,12 +678,16 @@ export default function Header() {
     };
 
     window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("user_auth_changed", syncUserSession);
+    const onUserAuthChanged = () => {
+      invalidateUserSessionCache();
+      syncUserSession();
+    };
+    window.addEventListener("user_auth_changed", onUserAuthChanged);
     window.addEventListener("theme_changed", onThemeChanged);
 
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("user_auth_changed", syncUserSession);
+      window.removeEventListener("user_auth_changed", onUserAuthChanged);
       window.removeEventListener("theme_changed", onThemeChanged);
     };
   }, [syncUserSession]);
@@ -1564,8 +1553,6 @@ export default function Header() {
         )}
       </div>
 
-      {showAnnouncement && <div className="h-7 w-full" />}
-      {showDeviceOffer && <div className="h-7 w-full" />}
 
       {/* منوی آکاردئونی لمسی موبایل */}
       {mobileMenuOpen && (

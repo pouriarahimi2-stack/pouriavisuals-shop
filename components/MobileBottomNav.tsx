@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { fetchUserSessionCached } from "@/lib/clientFetchCache";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/context/CartContext";
@@ -73,8 +74,7 @@ export default function MobileBottomNav() {
     } catch {}
 
     if (!hasLocalUser) {
-      fetch("/api/user/session", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+      fetchUserSessionCached()
         .then((json) => {
           if (json?.authenticated && json?.user) {
             setUserPhone(String(json.user.phone || json.user.name || "user"));

@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense, useCallback } from "react";
-import { fetchSiteInfoCached, subscribeSiteInfoCache } from "@/lib/clientFetchCache";
+import { fetchSiteInfoCached, subscribeSiteInfoCache, fetchUserSessionCached, invalidateUserSessionCache } from "@/lib/clientFetchCache";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -388,8 +388,7 @@ function AccountDashboardContent() {
       fetchCustomerOrders(activePhone, parsedUser);
       fetchWalletBalance(activePhone);
     } else {
-      fetch("/api/user/session", { cache: "no-store" })
-        .then((r) => r.json())
+      fetchUserSessionCached()
         .then((json) => {
           if (json.authenticated && json.user) {
             setUser(json.user);
@@ -436,6 +435,7 @@ function AccountDashboardContent() {
     soundEngine.playClick();
     try {
       await fetch("/api/user/session", { method: "POST" });
+      invalidateUserSessionCache();
     } catch {}
     if (typeof window !== "undefined") {
       localStorage.removeItem("axon_user_session");

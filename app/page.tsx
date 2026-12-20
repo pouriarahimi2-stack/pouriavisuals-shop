@@ -67,7 +67,19 @@ export default async function HomePage() {
       ]);
 
       if (prodRes.data) {
-        products = prodRes.data.map(unpackProductRow);
+        products = prodRes.data.map((row: any) => {
+          const item = unpackProductRow(row);
+          const {
+            purchase_price: _p1,
+            cost_price: _p2,
+            buy_price: _p3,
+            wholesale_price: _p4,
+            admin_note: _p5,
+            internal_note: _p6,
+            ...publicItem
+          } = item;
+          return publicItem;
+        });
       }
       if (bannerRes.data) banners = bannerRes.data;
       if (masterSite) siteSettings = masterSite;

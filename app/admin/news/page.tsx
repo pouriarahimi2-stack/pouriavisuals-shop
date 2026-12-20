@@ -1,8 +1,5 @@
-import React from "react";
+import React, { Suspense } from "react";
 import AdminNewsManager from "@/components/admin/AdminNewsManager";
-
-export const dynamic = "force-dynamic";
-
 export default function AdminRoutePage() {
-  return <AdminNewsManager />;
+  return <Suspense fallback={null}><AdminNewsManager /></Suspense>;
 }

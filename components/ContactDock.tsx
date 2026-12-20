@@ -34,6 +34,10 @@ export default function ContactDock() {
     bottomPx: 96,
   });
   const [isMobile, setIsMobile] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const { isCartOpen } = useCart() as any;
 
   const [sessionId, setSessionId] = useState<string>("");
@@ -364,6 +368,7 @@ export default function ContactDock() {
     }
   };
 
+  if (!mounted) return null;
   if (sysSettings.floatingChatEnabled === false) return null;
   if (isCartOpen) return null;
 

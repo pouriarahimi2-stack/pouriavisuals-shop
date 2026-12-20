@@ -24,6 +24,8 @@ export default function AdminLiveChatNotifier({ userRole }: { userRole?: string 
   const [activeToast, setActiveToast] = useState<LiveAlertItem | null>(null);
   const lastSeenAlertIdRef = useRef<string>("");
   const initializedRef = useRef<boolean>(false);
+  const liveChatInFlightRef = useRef<boolean>(false);
+  const lastLiveChatFetchTsRef = useRef<number>(0);
 
   const isViewerOnly = String(userRole || "").toLowerCase() === "viewer_reporter";
 
@@ -60,6 +62,10 @@ export default function AdminLiveChatNotifier({ userRole }: { userRole?: string 
 
   const checkLiveChatAlerts = useCallback(async () => {
     if (isViewerOnly) return;
+    const now = Date.now();
+    if (liveChatInFlightRef.current || now - lastLiveChatFetchTsRef.current < 4000) return;
+    liveChatInFlightRef.current = true;
+    lastLiveChatFetchTsRef.current = now;
     try {
       const res = await fetch("/api/live-chat?mode=admin&t=" + Date.now(), {
         cache: "no-store",
@@ -97,7 +103,10 @@ export default function AdminLiveChatNotifier({ userRole }: { userRole?: string 
       } else {
         initializedRef.current = true;
       }
-    } catch {}
+    } catch {
+    } finally {
+      liveChatInFlightRef.current = false;
+    }
   }, [isViewerOnly, pathname, triggerAdminNotification]);
 
   useEffect(() => {

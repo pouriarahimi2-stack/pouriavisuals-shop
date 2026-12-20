@@ -1,8 +1,5 @@
-import React from "react";
+import React, { Suspense } from "react";
 import AdminAiMasterSuite from "@/components/admin/AdminAiMasterSuite";
-
-export const dynamic = "force-dynamic";
-
 export default function AdminRoutePage() {
-  return <AdminAiMasterSuite />;
+  return <Suspense fallback={null}><AdminAiMasterSuite /></Suspense>;
 }

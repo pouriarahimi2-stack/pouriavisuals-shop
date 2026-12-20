@@ -1,5 +1,6 @@
 // File Path: app/products/page.tsx
 import React, { Suspense } from "react";
+import { unpackProductRow } from "@/lib/productUnpacker";
 import type { Metadata } from "next";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
@@ -78,7 +79,19 @@ export default async function ProductsCatalogPage() {
         .select("*")
         .order("created_at", { ascending: false });
       if (Array.isArray(data)) {
-        products = data;
+        products = data.map((row) => {
+          const item = unpackProductRow(row);
+          const {
+            purchase_price: _p1,
+            cost_price: _p2,
+            buy_price: _p3,
+            wholesale_price: _p4,
+            admin_note: _p5,
+            internal_note: _p6,
+            ...publicItem
+          } = item;
+          return publicItem;
+        });
       }
     }
   } catch (e) {
@@ -110,7 +123,7 @@ export default async function ProductsCatalogPage() {
           __html: JSON.stringify(catalogJsonLd).replace(/</g, "\\u003c"),
         }}
       />
-      <Suspense fallback={null}>
+      <Suspense fallback={<div className="min-h-[70vh]" aria-hidden="true" />}>
         <ProductsCatalogClient initialProducts={products} />
       </Suspense>
     </>

@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { fetchPublicCouponsCached } from "@/lib/clientFetchCache";
 import { soundEngine } from "@/lib/soundEngine";
 import { ShieldCheck, Truck } from "lucide-react";
 import { ProductReviews } from "@/components/ProductReviews";
@@ -32,12 +33,7 @@ export default function ProductDetailClient({
 
   const fetchApplicableCoupons = useCallback(async () => {
     try {
-      const res = await fetch(`/api/public/coupons?t=${Date.now()}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const allActive = json.coupons || [];
+      const allActive = await fetchPublicCouponsCached();
 
       let usedLocal: string[] = [];
       try {

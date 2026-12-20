@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { fetchPublicCouponsCached } from "@/lib/clientFetchCache";
 import Link from "next/link";
 import { formatPrice } from "@/lib/formatters";
 import { soundEngine } from "@/lib/soundEngine";
@@ -43,24 +44,21 @@ async function getSharedPublicCoupons(forceRefresh = false): Promise<any[]> {
     return sharedCouponsPromise;
   }
 
-  sharedCouponsPromise = fetch(`/api/public/coupons?t=${Date.now()}`, {
-    cache: "no-store",
-  })
-    .then((r) => (r.ok ? r.json() : { coupons: [] }))
-    .then((json): any[] => {
-      const list: any[] = Array.isArray(json.coupons) ? json.coupons : [];
-      sharedCouponsCache = list;
-      return list;
+  const runPromise = fetchPublicCouponsCached({ force: forceRefresh })
+    .then((list): any[] => {
+      sharedCouponsCache = Array.isArray(list) ? list : [];
+      return sharedCouponsCache;
     })
     .catch((): any[] => {
       sharedCouponsCache = [];
       return [];
-    })
-    .finally(() => {
-      sharedCouponsPromise = null;
     });
+  sharedCouponsPromise = runPromise;
+  runPromise.finally(() => {
+    if (sharedCouponsPromise === runPromise) sharedCouponsPromise = null;
+  });
 
-  return sharedCouponsPromise;
+  return runPromise;
 }
 
 function subscribeSharedCoupons(listener: () => void) {

@@ -1,8 +1,5 @@
-import React from "react";
+import React, { Suspense } from "react";
 import StorefrontLayoutStudio from "@/components/admin/StorefrontLayoutStudio";
-
-export const dynamic = "force-dynamic";
-
 export default function AdminRoutePage() {
   return <StorefrontLayoutStudio defaultTab="menus" />;
 }

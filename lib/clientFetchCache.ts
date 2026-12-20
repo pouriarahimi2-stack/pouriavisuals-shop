@@ -180,3 +180,216 @@ export function extractThemeBuilderFromSiteInfo(
       : [],
   };
 }
+
+// ─── Package 4: Shared storefront deduplication & short-TTL caches ───
+export interface UserSessionResult {
+  ok: boolean;
+  authenticated: boolean;
+  user: Record<string, any> | null;
+}
+
+const DEFAULT_USER_SESSION_TTL_MS = 15000;
+const DEFAULT_COUPONS_TTL_MS = 30000;
+const DEFAULT_CATEGORIES_TTL_MS = 60000;
+const DEFAULT_VPN_TTL_MS = 120000;
+const VPN_SESSION_CACHE_KEY = "axon_vpn_check_cache_v1";
+
+let userSessionCache: { ts: number; value: UserSessionResult } | null = null;
+let userSessionInFlight: Promise<UserSessionResult> | null = null;
+
+let publicCouponsCache: { ts: number; value: any[] } | null = null;
+let publicCouponsInFlight: Promise<any[]> | null = null;
+
+let categoriesCache: { ts: number; value: any[] } | null = null;
+let categoriesInFlight: Promise<any[]> | null = null;
+
+let vpnCheckCache: { ts: number; isVpn: boolean } | null = null;
+let vpnCheckInFlight: Promise<{ ok: boolean; isVpn: boolean }> | null = null;
+
+export function invalidateUserSessionCache(): void {
+  userSessionCache = null;
+  userSessionInFlight = null;
+}
+
+export async function fetchUserSessionCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<UserSessionResult> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_USER_SESSION_TTL_MS;
+
+  if (!force && userSessionCache && Date.now() - userSessionCache.ts < ttlMs) {
+    return userSessionCache.value;
+  }
+  if (!force && userSessionInFlight) {
+    return userSessionInFlight;
+  }
+
+  const run = async (): Promise<UserSessionResult> => {
+    try {
+      const res = await fetch("/api/user/session", { cache: "no-store" });
+      if (!res.ok) {
+        const failVal: UserSessionResult = { ok: false, authenticated: false, user: null };
+        userSessionCache = { ts: Date.now(), value: failVal };
+        return failVal;
+      }
+      const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+      const user = json && typeof json.user === "object" && json.user ? json.user : null;
+      const val: UserSessionResult = {
+        ok: true,
+        authenticated: Boolean(json?.authenticated && user),
+        user: json?.authenticated ? user : null,
+      };
+      userSessionCache = { ts: Date.now(), value: val };
+      return val;
+    } catch {
+      return { ok: false, authenticated: false, user: null };
+    }
+  };
+
+  const reqPromise = run();
+  userSessionInFlight = reqPromise;
+  reqPromise.finally(() => {
+    if (userSessionInFlight === reqPromise) userSessionInFlight = null;
+  });
+  return reqPromise;
+}
+
+export function invalidatePublicCouponsCache(): void {
+  publicCouponsCache = null;
+  publicCouponsInFlight = null;
+}
+
+export async function fetchPublicCouponsCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<any[]> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_COUPONS_TTL_MS;
+
+  if (!force && publicCouponsCache && Date.now() - publicCouponsCache.ts < ttlMs) {
+    return publicCouponsCache.value;
+  }
+  if (!force && publicCouponsInFlight) {
+    return publicCouponsInFlight;
+  }
+
+  const run = async (): Promise<any[]> => {
+    try {
+      const res = await fetch("/api/public/coupons?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) return publicCouponsCache ? publicCouponsCache.value : [];
+      const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+      const list = Array.isArray(json?.coupons) ? json.coupons : [];
+      publicCouponsCache = { ts: Date.now(), value: list };
+      return list;
+    } catch {
+      return publicCouponsCache ? publicCouponsCache.value : [];
+    }
+  };
+
+  const reqPromise = run();
+  publicCouponsInFlight = reqPromise;
+  reqPromise.finally(() => {
+    if (publicCouponsInFlight === reqPromise) publicCouponsInFlight = null;
+  });
+  return reqPromise;
+}
+
+export function invalidateCategoriesCache(): void {
+  categoriesCache = null;
+  categoriesInFlight = null;
+}
+
+export async function fetchCategoriesCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<any[]> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_CATEGORIES_TTL_MS;
+
+  if (!force && categoriesCache && Date.now() - categoriesCache.ts < ttlMs) {
+    return categoriesCache.value;
+  }
+  if (!force && categoriesInFlight) {
+    return categoriesInFlight;
+  }
+
+  const run = async (): Promise<any[]> => {
+    try {
+      const res = await fetch("/api/categories?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) return categoriesCache ? categoriesCache.value : [];
+      const json = (await res.json().catch(() => null)) as any;
+      const list = Array.isArray(json?.categories)
+        ? json.categories
+        : Array.isArray(json?.data)
+        ? json.data
+        : Array.isArray(json)
+        ? json
+        : [];
+      categoriesCache = { ts: Date.now(), value: list };
+      return list;
+    } catch {
+      return categoriesCache ? categoriesCache.value : [];
+    }
+  };
+
+  const reqPromise = run();
+  categoriesInFlight = reqPromise;
+  reqPromise.finally(() => {
+    if (categoriesInFlight === reqPromise) categoriesInFlight = null;
+  });
+  return reqPromise;
+}
+
+export async function fetchVpnCheckCached(options?: {
+  force?: boolean;
+  ttlMs?: number;
+}): Promise<{ ok: boolean; isVpn: boolean }> {
+  const force = Boolean(options?.force);
+  const ttlMs = options?.ttlMs ?? DEFAULT_VPN_TTL_MS;
+
+  if (!force) {
+    if (vpnCheckCache && Date.now() - vpnCheckCache.ts < ttlMs) {
+      return { ok: true, isVpn: vpnCheckCache.isVpn };
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const raw = sessionStorage.getItem(VPN_SESSION_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { ts?: number; isVpn?: boolean };
+          if (parsed?.ts && Date.now() - parsed.ts < ttlMs) {
+            vpnCheckCache = { ts: parsed.ts, isVpn: Boolean(parsed.isVpn) };
+            return { ok: true, isVpn: Boolean(parsed.isVpn) };
+          }
+        }
+      } catch {}
+    }
+    if (vpnCheckInFlight) return vpnCheckInFlight;
+  }
+
+  const run = async (): Promise<{ ok: boolean; isVpn: boolean }> => {
+    try {
+      const res = await fetch("/api/security/vpn-check?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) return { ok: false, isVpn: false };
+      const data = (await res.json().catch(() => null)) as Record<string, any> | null;
+      const isVpn = Boolean(data?.isVpn);
+      const ts = Date.now();
+      vpnCheckCache = { ts, isVpn };
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem(VPN_SESSION_CACHE_KEY, JSON.stringify({ ts, isVpn }));
+        } catch {}
+      }
+      return { ok: true, isVpn };
+    } catch {
+      return { ok: false, isVpn: false };
+    }
+  };
+
+  const reqPromise = run();
+  vpnCheckInFlight = reqPromise;
+  reqPromise.finally(() => {
+    if (vpnCheckInFlight === reqPromise) vpnCheckInFlight = null;
+  });
+  return reqPromise;
+}

@@ -19,9 +19,17 @@ export default function AdminAiMasterSuite() {
     {
       role: "copilot",
       text: "سلام مدیر گرامی. ماتریس استعلام لحظه‌ای ۵ پلتفرم بازار (دیجی‌کالا، ترب، ایمالز، باسلام و رتبه ۱ گوگل) و استراتژی رشد هدفمند فعال است. چه کالایی را بررسی کنیم؟",
-      time: new Date().toLocaleTimeString("fa-IR")
+      time: ''
     }
   ]);
+
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.length === 1 && prev[0].time === ''
+        ? [{ ...prev[0], time: new Date().toLocaleTimeString('fa-IR') }]
+        : prev
+    );
+  }, []);
   const [inputQuery, setInputQuery] = useState("");
   const [isCopilotThinking, setIsCopilotThinking] = useState(false);
 
@@ -419,7 +427,7 @@ export default function AdminAiMasterSuite() {
                 <span>
                   پیشنهادها و تأمین‌کنندگان کالای «<strong className="text-[var(--accent-blue)]">{activeSearchedLabel}</strong>» در پلتفرم <strong className="text-emerald-500 uppercase">{activeMarketPlatform}</strong>:
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">ساعت استعلام: {new Date().toLocaleTimeString("fa-IR")}</span>
+                <span suppressHydrationWarning className="text-[10px] text-slate-400 font-mono">ساعت استعلام: {new Date().toLocaleTimeString("fa-IR")}</span>
               </div>
 
               {loadingMarket ? (

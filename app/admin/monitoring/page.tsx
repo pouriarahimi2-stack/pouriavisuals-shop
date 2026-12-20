@@ -1,7 +1,7 @@
 // File Path: app/admin/monitoring/page.tsx
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, {useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { soundEngine } from "@/lib/soundEngine";
@@ -143,7 +143,14 @@ export default function AdminMonitoringPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const fetchMonitoringData = useCallback(async () => {
+  const monInFlightRef = useRef(false);
+  const monLastFetchRef = useRef(0);
+
+  const fetchMonitoringData = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && (monInFlightRef.current || now - monLastFetchRef.current < 1500)) return;
+    monInFlightRef.current = true;
+    monLastFetchRef.current = now;
     try {
       const res = await fetch("/api/admin/monitoring?t=" + Date.now(), {
         cache: "no-store",
@@ -161,12 +168,20 @@ export default function AdminMonitoringPage() {
       }
     } catch {
     } finally {
+      monInFlightRef.current = false;
       setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
-    fetchMonitoringData();
+    fetchMonitoringData(true);
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (document.visibilityState === "visible") fetchMonitoringData(false);
+      }, 800);
+    };
 
     const uniqueChannelName =
       "axon-monitoring-page-" + Math.random().toString(36).slice(2, 8);
@@ -175,23 +190,24 @@ export default function AdminMonitoringPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "site_info" },
-        () => {
-          fetchMonitoringData();
-        }
+        scheduleRefresh
       )
       .subscribe();
 
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel("axon_subadmin_live_monitor");
-      bc.onmessage = () => {
-        fetchMonitoringData();
-      };
+      bc.onmessage = scheduleRefresh;
     } catch {}
 
-    const timer = autoRefresh ? setInterval(fetchMonitoringData, 2500) : null;
+    const timer = autoRefresh
+      ? setInterval(() => {
+          if (document.visibilityState === "visible") fetchMonitoringData(false);
+        }, 10000)
+      : null;
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(ch);
       if (bc) bc.close();
       if (timer) clearInterval(timer);
@@ -214,7 +230,7 @@ export default function AdminMonitoringPage() {
     if (res.ok && json.success) {
       soundEngine.playSuccess();
       setFeedback(json.message);
-      await fetchMonitoringData();
+      await fetchMonitoringData(true);
       setTimeout(() => setFeedback(null), 3500);
     }
   };

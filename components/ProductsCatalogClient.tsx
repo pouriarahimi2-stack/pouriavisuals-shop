@@ -20,9 +20,7 @@ export default function ProductsCatalogClient({
   const { compareItems, openCompareModal } = useCompare();
 
   const [products, setProducts] = useState<any[]>(initialProducts || []);
-  const [loading, setLoading] = useState(
-    !Array.isArray(initialProducts) || initialProducts.length === 0
-  );
+  const [loading, setLoading] = useState(!Array.isArray(initialProducts));
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState(
@@ -52,7 +50,7 @@ export default function ProductsCatalogClient({
   }, [mobileFilterSheetOpen]);
 
   useEffect(() => {
-    if (Array.isArray(initialProducts) && initialProducts.length > 0) {
+    if (Array.isArray(initialProducts)) {
       setProducts(initialProducts);
       setLoading(false);
     }

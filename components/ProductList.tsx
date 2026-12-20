@@ -19,9 +19,7 @@ export default function ProductList({
   customSubtitle,
 }: ProductListProps = {}) {
   const [products, setProducts] = useState<Product[]>(initialProducts || []);
-  const [loading, setLoading] = useState(
-    !initialProducts || initialProducts.length === 0
-  );
+  const [loading, setLoading] = useState(!Array.isArray(initialProducts));
 
   const loadProducts = async () => {
     try {

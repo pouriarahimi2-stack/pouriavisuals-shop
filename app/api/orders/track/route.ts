@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyCustomerToken, CUSTOMER_COOKIE_NAME } from "@/lib/customerSession";
+import { verifyPhoneTokenSignature } from "@/app/api/send-otp/route";
 import { rateLimiter } from "@/lib/rateLimiter";
 import { triggerBackInStockNotifications } from "@/lib/backInStockService";
 
@@ -282,7 +283,35 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (contentLength > 65536) {
+      return NextResponse.json(
+        { success: false, orders: [], message: "حجم درخواست بیش از حد مجاز است." },
+        { status: 413 }
+      );
+    }
+    const rawText = await req.text();
+    if (rawText.length > 65536) {
+      return NextResponse.json(
+        { success: false, orders: [], message: "حجم درخواست بیش از حد مجاز است." },
+        { status: 413 }
+      );
+    }
+    let body: any = null;
+    try {
+      body = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      return NextResponse.json(
+        { success: false, orders: [], message: "فرمت JSON درخواست نامعتبر است." },
+        { status: 400 }
+      );
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { success: false, orders: [], message: "ساختار بدنه درخواست نامعتبر است." },
+        { status: 400 }
+      );
+    }
     const phone =
       body.phone ||
       body.mobile ||
@@ -321,14 +350,24 @@ export async function PATCH(req: NextRequest) {
     }
 
     const cookieToken = req.cookies.get(CUSTOMER_COOKIE_NAME)?.value;
+    const otpCookieToken = req.cookies.get("axon_verified_phone_token")?.value || "";
+    let sessionPhone = "";
     if (cookieToken) {
       const session = await verifyCustomerToken(cookieToken);
-      if (session && normalizePhone(session.phone) !== cleanPhone) {
+      if (session?.phone) sessionPhone = normalizePhone(session.phone);
+    }
+    if (sessionPhone) {
+      if (sessionPhone !== cleanPhone) {
         return NextResponse.json(
           { success: false, message: "شماره همراه با حساب کاربری مطابقت ندارد." },
           { status: 403 }
         );
       }
+    } else if (!(otpCookieToken && verifyPhoneTokenSignature(cleanPhone, otpCookieToken))) {
+      return NextResponse.json(
+        { success: false, message: "برای ویرایش مشخصات حساب کاربری، احراز هویت الزامی است." },
+        { status: 401 }
+      );
     }
 
     const fullName = String(body.fullName || body.full_name || "").trim();

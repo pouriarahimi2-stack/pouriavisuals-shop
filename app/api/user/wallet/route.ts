@@ -5,6 +5,8 @@ import {
   verifyCustomerToken,
   CUSTOMER_COOKIE_NAME,
 } from "@/lib/customerSession";
+import { verifyAdminSession } from "@/lib/authSecurityHelper";
+import { verifyPhoneTokenSignature } from "@/app/api/send-otp/route";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ export async function GET(req: NextRequest) {
     const queryPhone = normalizeIranPhone(searchParams.get("phone") || "");
 
     const cookieToken = req.cookies.get(CUSTOMER_COOKIE_NAME)?.value;
+    const otpCookieToken = req.cookies.get("axon_verified_phone_token")?.value || "";
     let sessionPhone = "";
 
     if (cookieToken) {
@@ -33,14 +36,33 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    if (sessionPhone && queryPhone && sessionPhone !== queryPhone) {
-      return NextResponse.json(
-        { success: false, balance: 0, message: "دسترسی غیرمجاز به کیف پول." },
-        { status: 403 }
-      );
+    let targetPhone = "";
+    if (sessionPhone) {
+      if (queryPhone && sessionPhone !== queryPhone) {
+        return NextResponse.json(
+          { success: false, balance: 0, message: "دسترسی غیرمجاز به کیف پول." },
+          { status: 403 }
+        );
+      }
+      targetPhone = sessionPhone;
+    } else if (
+      /^09\d{9}$/.test(queryPhone) &&
+      otpCookieToken &&
+      verifyPhoneTokenSignature(queryPhone, otpCookieToken)
+    ) {
+      targetPhone = queryPhone;
+    } else {
+      const adminSession = await verifyAdminSession(req).catch(() => null);
+      if (adminSession && /^09\d{9}$/.test(queryPhone)) {
+        targetPhone = queryPhone;
+      } else {
+        return NextResponse.json(
+          { success: false, balance: 0, message: "برای مشاهده موجودی کیف پول، احراز هویت الزامی است." },
+          { status: 401 }
+        );
+      }
     }
 
-    const targetPhone = sessionPhone || queryPhone;
     if (!/^09\d{9}$/.test(targetPhone)) {
       return NextResponse.json(
         { success: false, balance: 0, message: "شماره همراه معتبر نیست." },

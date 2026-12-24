@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { requireAdmin } from "@/lib/authSecurityHelper";
+import { validateUploadedMediaFile } from "@/lib/uploadSecurity";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +18,7 @@ const ALLOWED_MIME_TYPES = new Set([
   "video/webm",
 ]);
 
-function sanitizeSvgContent(svgText: string): string {
-  return svgText
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
-    .replace(/<foreignObject[\s\S]*?>[\s\S]*?<\/foreignObject>/gi, "")
-    .replace(/\son\w+\s*=\s*["'][^"']*["']/gi, "")
-    .replace(/javascript:/gi, "")
-    .replace(/data:text\/html/gi, "");
-}
+const ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp", "avif", "gif", "svg", "mp4", "webm"];
 
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin(req);
@@ -41,12 +35,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const mime = String(file.type || "").toLowerCase();
-    const ext = (file.name.split(".").pop() || "bin").toLowerCase();
-    const isSvg = mime === "image/svg+xml" || ext === "svg";
-    const isGif = mime === "image/gif" || ext === "gif";
+    const mime = String(file.type || "").toLowerCase().trim();
+    const ext = (file.name.split(".").pop() || "bin").toLowerCase().trim();
 
-    if (!ALLOWED_MIME_TYPES.has(mime) && !isSvg && !isGif) {
+    if (!ALLOWED_MIME_TYPES.has(mime) && !ALLOWED_EXTS.includes(ext)) {
       return NextResponse.json(
         { success: false, message: "فرمت فایل مجاز نیست." },
         { status: 400 }
@@ -61,16 +53,28 @@ export async function POST(req: NextRequest) {
     }
 
     const arrayBuffer = await file.arrayBuffer();
-    let buffer = Buffer.from(arrayBuffer);
-    const contentType = isSvg
-      ? "image/svg+xml"
-      : isGif
-      ? "image/gif"
-      : mime || "image/png";
+    const rawBuffer = Buffer.from(arrayBuffer);
 
-    if (isSvg) {
-      const cleanSvg = sanitizeSvgContent(buffer.toString("utf8"));
-      buffer = Buffer.from(cleanSvg, "utf8");
+    const check = validateUploadedMediaFile({
+      filename: file.name,
+      mime,
+      buffer: rawBuffer,
+      allowedExts: ALLOWED_EXTS,
+      allowCleanSvg: true,
+    });
+
+    if (!check.ok || !check.sanitizedBuffer || !check.normalizedExt || !check.normalizedMime) {
+      return NextResponse.json(
+        { success: false, message: check.message || "فایل آپلودشده معتبر و ایمن نیست." },
+        { status: 400 }
+      );
+    }
+
+    const buffer = check.sanitizedBuffer;
+    const contentType = check.normalizedMime;
+    const safeExt = check.normalizedExt;
+
+    if (safeExt === "svg") {
       const dataUrl = `data:image/svg+xml;base64,${buffer.toString("base64")}`;
       return NextResponse.json({
         success: true,
@@ -81,7 +85,7 @@ export async function POST(req: NextRequest) {
 
     const safeFileName = `axon_${Date.now()}_${Math.random()
       .toString(36)
-      .slice(2, 7)}.${ext.replace(/[^a-z0-9]/g, "") || "png"}`;
+      .slice(2, 7)}.${safeExt}`;
 
     for (const bucketName of ["products", "product-images"]) {
       try {

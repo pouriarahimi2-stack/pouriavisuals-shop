@@ -60,7 +60,21 @@ async function _orig_POST(req: NextRequest) {
   if (!auth.ok) return auth.res;
 
   try {
-    const body = await req.json();
+    let body: any = null;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "فرمت JSON درخواست نامعتبر است." },
+        { status: 400 }
+      );
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { success: false, message: "ساختار بدنه تنظیمات نامعتبر است." },
+        { status: 400 }
+      );
+    }
     const input =
       body.settings && typeof body.settings === "object" ? body.settings : body;
 

@@ -2,16 +2,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
+import { validateUploadedMediaFile } from "@/lib/uploadSecurity";
 
 export const dynamic = "force-dynamic";
 
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"];
-const ALLOWED_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+const ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp", "gif"];
 const BUCKET = "product-images";
 
+function resolveAllowedOrigin(rawOrigin: string | null): string {
+  const o = String(rawOrigin || "").trim();
+  if (/^https:\/\/(www\.)?axoncore\.ir$/i.test(o)) return o;
+  if (/^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/i.test(o)) return o;
+  return "https://axoncore.ir";
+}
+
 export async function OPTIONS(req: NextRequest) {
-  const origin = req.headers.get("origin") || "https://axoncore.ir";
+  const origin = resolveAllowedOrigin(req.headers.get("origin"));
   return NextResponse.json(
     {},
     {
@@ -33,13 +41,14 @@ export async function POST(req: NextRequest) {
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
-    const productId = String(formData.get("product_id") || "").trim();
+    const rawProductId = String(formData.get("product_id") || "").trim();
+    const safeProductId = /^[a-zA-Z0-9_-]{1,64}$/.test(rawProductId) ? rawProductId : "";
 
     if (!file) {
       return NextResponse.json({ success: false, message: "فایلی ارسال نشده." }, { status: 400 });
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
+    if (!ALLOWED_TYPES.includes(String(file.type || "").toLowerCase())) {
       return NextResponse.json(
         { success: false, message: "فقط تصاویر JPG، PNG، WebP و GIF مجاز هستند." },
         { status: 400 }
@@ -53,25 +62,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ext = "." + file.name.split(".").pop()?.toLowerCase();
-    if (!ALLOWED_EXTS.includes(ext)) {
+    const arrayBuffer = await file.arrayBuffer();
+    const rawBuffer = Buffer.from(arrayBuffer);
+
+    const check = validateUploadedMediaFile({
+      filename: file.name,
+      mime: String(file.type || "").toLowerCase(),
+      buffer: rawBuffer,
+      allowedExts: ALLOWED_EXTS,
+      allowCleanSvg: false,
+    });
+
+    if (!check.ok || !check.sanitizedBuffer || !check.normalizedExt || !check.normalizedMime) {
       return NextResponse.json(
-        { success: false, message: "پسوند فایل نامعتبر است." },
+        { success: false, message: check.message || "تصویر نامعتبر یا جعلی است." },
         { status: 400 }
       );
     }
 
-    const safeName = productId
-      ? `${productId}/${Date.now()}${ext}`
-      : `misc/${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
-
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    const ext = "." + check.normalizedExt;
+    const safeName = safeProductId
+      ? safeProductId + "/" + Date.now() + ext
+      : "misc/" + Date.now() + "-" + Math.random().toString(36).slice(2) + ext;
 
     const { error: uploadErr } = await supabaseAdmin.storage
       .from(BUCKET)
-      .upload(safeName, buffer, {
-        contentType: file.type,
+      .upload(safeName, check.sanitizedBuffer, {
+        contentType: check.normalizedMime,
         upsert: true,
       });
 
@@ -89,11 +106,11 @@ export async function POST(req: NextRequest) {
 
     const publicUrl = urlData?.publicUrl || "";
 
-    if (productId && /^[0-9a-f-]{36}$/i.test(productId)) {
+    if (safeProductId && /^[0-9a-f-]{36}$/i.test(safeProductId)) {
       const { data: existing } = await supabaseAdmin
         .from("products")
         .select("description")
-        .eq("id", productId)
+        .eq("id", safeProductId)
         .maybeSingle();
 
       await supabaseAdmin
@@ -102,7 +119,7 @@ export async function POST(req: NextRequest) {
           image_url: publicUrl,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", productId);
+        .eq("id", safeProductId);
 
       if (existing) {
         const oldDesc = String(existing.description || "");
@@ -123,7 +140,7 @@ export async function POST(req: NextRequest) {
         await supabaseAdmin
           .from("products")
           .update({ description: newDesc })
-          .eq("id", productId);
+          .eq("id", safeProductId);
       }
     }
 

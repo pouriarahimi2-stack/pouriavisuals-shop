@@ -1,5 +1,7 @@
 // File Path: app/api/blogs/route.ts
-import { revalidateStorefront } from "@/lib/revalidateStore";
+import { unstable_cache } from "next/cache";
+import { revalidateStorefront, BLOGS_CACHE_TAG } from "@/lib/revalidateStore";
+import { COOKIE_NAME } from "@/lib/session";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -193,92 +195,179 @@ function toPublicBlogPost(p: any) {
   };
 }
 
+const NOCACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+};
+
+const PRIVATE_NOCACHE_HEADERS = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+};
+
+const PUBLIC_CDN_HEADERS = {
+  "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=60, stale-while-revalidate=120",
+  "CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+};
+
+async function fetchPublicBlogsPayload(): Promise<{
+  posts: any[];
+  blogPageConfig: Record<string, any>;
+}> {
+  const [postsRes, siteRow] = await Promise.all([
+    supabaseAdmin
+      .from("posts")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    getMasterSiteInfoRow(),
+  ]);
+
+  if (postsRes.error) throw postsRes.error;
+
+  let allPosts = Array.isArray(postsRes.data) ? postsRes.data : [];
+  if (allPosts.length === 0) {
+    allPosts = await ensureCatalogSeoArticles();
+  }
+
+  const layoutCfg = siteRow?.homepage_layout_config || {};
+  const blogPageConfig = layoutCfg.blog_page_config || {};
+  const postAuthorsMap: Record<string, string> =
+    layoutCfg.blog_post_authors && typeof layoutCfg.blog_post_authors === "object"
+      ? layoutCfg.blog_post_authors
+      : {};
+
+  const publicPosts = allPosts
+    .filter((p: any) => p && p.is_published !== false)
+    .map((p: any) =>
+      toPublicBlogPost({
+        ...p,
+        author: p.author || postAuthorsMap[String(p.id)] || "",
+      })
+    );
+
+  return { posts: publicPosts, blogPageConfig };
+}
+
+const getCachedPublicBlogs = unstable_cache(
+  async () => fetchPublicBlogsPayload(),
+  ["public-blogs-v1"],
+  {
+    revalidate: 120,
+    tags: [BLOGS_CACHE_TAG],
+  }
+);
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     const slug = searchParams.get("slug");
     const onlyPublished = searchParams.get("published") === "true";
-    const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
+    const bypassEdge =
+      searchParams.has("fresh") || searchParams.has("t");
+
+    const hasAdminCookie = Boolean(
+      req.cookies.get(COOKIE_NAME)?.value ||
+        req.cookies.get("axon_admin_session")?.value
+    );
 
     if (id || slug) {
       const targetKey = decodeURIComponent(String(id || slug || "")).trim();
-      let postData: any = null;
+      const isAdmin = hasAdminCookie
+        ? Boolean(await verifyAdminSession(req).catch(() => null))
+        : false;
 
-      if (UUID_REGEX.test(targetKey)) {
-        const { data } = await supabaseAdmin
-          .from("posts")
-          .select("*")
-          .eq("id", targetKey)
-          .maybeSingle();
-        postData = data;
-      }
-
-      if (!postData) {
-        const { data } = await supabaseAdmin
-          .from("posts")
-          .select("*")
-          .eq("slug", targetKey)
-          .maybeSingle();
-        postData = data;
-      }
-
-      if (postData && !isAdmin && postData.is_published === false) {
+      if (isAdmin) {
+        let postData: any = null;
+        if (UUID_REGEX.test(targetKey)) {
+          const { data } = await supabaseAdmin
+            .from("posts")
+            .select("*")
+            .eq("id", targetKey)
+            .maybeSingle();
+          postData = data;
+        }
+        if (!postData) {
+          const { data } = await supabaseAdmin
+            .from("posts")
+            .select("*")
+            .eq("slug", targetKey)
+            .maybeSingle();
+          postData = data;
+        }
         return NextResponse.json(
-          { success: false, post: null, data: null, message: "مقاله یافت نشد." },
-          { status: 404 }
+          { success: true, post: postData, data: postData },
+          { headers: PRIVATE_NOCACHE_HEADERS }
         );
       }
 
-      const safePost = isAdmin ? postData : toPublicBlogPost(postData);
+      const cached = await getCachedPublicBlogs();
+      const found = cached.posts.find(
+        (p: any) => String(p.id) === targetKey || String(p.slug || "") === targetKey
+      );
+      if (!found) {
+        return NextResponse.json(
+          { success: false, post: null, data: null, message: "مقاله یافت نشد." },
+          { status: 404, headers: NOCACHE_HEADERS }
+        );
+      }
+
       return NextResponse.json(
-        { success: true, post: safePost, data: safePost },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
+        { success: true, post: found, data: found },
+        { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
       );
     }
 
-    const [postsRes, siteRow] = await Promise.all([
-      supabaseAdmin
-        .from("posts")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      getMasterSiteInfoRow(),
-    ]);
+    if (hasAdminCookie && !onlyPublished) {
+      const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
+      if (isAdmin) {
+        const [postsRes, siteRow] = await Promise.all([
+          supabaseAdmin
+            .from("posts")
+            .select("*")
+            .order("created_at", { ascending: false }),
+          getMasterSiteInfoRow(),
+        ]);
 
-    if (postsRes.error) throw postsRes.error;
+        if (postsRes.error) throw postsRes.error;
 
-    let allPosts = Array.isArray(postsRes.data) ? postsRes.data : [];
-    if (allPosts.length === 0) {
-      allPosts = await ensureCatalogSeoArticles();
+        let allPosts = Array.isArray(postsRes.data) ? postsRes.data : [];
+        if (allPosts.length === 0) {
+          allPosts = await ensureCatalogSeoArticles();
+        }
+
+        const layoutCfg = siteRow?.homepage_layout_config || {};
+        const blogPageConfig = layoutCfg.blog_page_config || {};
+        const postAuthorsMap: Record<string, string> =
+          layoutCfg.blog_post_authors && typeof layoutCfg.blog_post_authors === "object"
+            ? layoutCfg.blog_post_authors
+            : {};
+
+        const enrichedPosts = allPosts.map((p: any) => ({
+          ...p,
+          author: p.author || postAuthorsMap[String(p.id)] || "",
+        }));
+
+        return NextResponse.json(
+          { success: true, posts: enrichedPosts, data: enrichedPosts, blogPageConfig },
+          { headers: PRIVATE_NOCACHE_HEADERS }
+        );
+      }
     }
 
-    const layoutCfg = siteRow?.homepage_layout_config || {};
-    const blogPageConfig = layoutCfg.blog_page_config || {};
-    const postAuthorsMap: Record<string, string> =
-      layoutCfg.blog_post_authors && typeof layoutCfg.blog_post_authors === "object"
-        ? layoutCfg.blog_post_authors
-        : {};
-
-    const enrichedPosts = allPosts.map((p: any) => ({
-      ...p,
-      author: p.author || postAuthorsMap[String(p.id)] || "",
-    }));
-
-    const filtered =
-      onlyPublished || !isAdmin
-        ? enrichedPosts.filter((p: any) => p.is_published !== false)
-        : enrichedPosts;
-    const safePosts = isAdmin ? filtered : filtered.map(toPublicBlogPost);
-
+    const cached = await getCachedPublicBlogs();
     return NextResponse.json(
-      { success: true, posts: safePosts, data: safePosts, blogPageConfig },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      {
+        success: true,
+        posts: cached.posts,
+        data: cached.posts,
+        blogPageConfig: cached.blogPageConfig,
+      },
+      { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
     );
   } catch (err: any) {
     console.error("[GET /api/blogs]", err);
     return NextResponse.json(
       { success: false, posts: [], data: [], message: "خطا در دریافت مقالات وبلاگ." },
-      { status: 500 }
+      { status: 500, headers: NOCACHE_HEADERS }
     );
   }
 }

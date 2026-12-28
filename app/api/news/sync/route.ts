@@ -1,4 +1,5 @@
 // File Path: app/api/news/sync/route.ts
+import { revalidateStorefront } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
 import { supabaseAdmin } from "@/lib/supabaseServer";
@@ -333,6 +334,7 @@ export async function POST(req: NextRequest) {
     };
 
     await supabaseAdmin.from("tech_news").insert([newHarvestedItem]);
+    revalidateStorefront("news");
 
     return NextResponse.json({
       success: true,

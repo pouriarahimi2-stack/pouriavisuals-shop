@@ -1,5 +1,7 @@
 // File Path: app/api/news/route.ts
-import { revalidateStorefront } from "@/lib/revalidateStore";
+import { unstable_cache } from "next/cache";
+import { revalidateStorefront, NEWS_CACHE_TAG } from "@/lib/revalidateStore";
+import { COOKIE_NAME } from "@/lib/session";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -126,87 +128,148 @@ function toPublicNewsItem(n: any) {
   };
 }
 
+const NOCACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+};
+
+const PRIVATE_NOCACHE_HEADERS = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+};
+
+const PUBLIC_CDN_HEADERS = {
+  "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=60, stale-while-revalidate=120",
+  "CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+};
+
+async function fetchPublicNewsFromDb(): Promise<any[]> {
+  let { data, error } = await supabaseAdmin
+    .from("tech_news")
+    .select("*")
+    .eq("is_published", true)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  // اگر هیچ خبری در دیتابیس نبود، به صورت خودکار از روی محصولات واقعی فروشگاه گزارش تحلیلی بساز
+  if (!data || data.length === 0) {
+    await autoSeedWeeklySeoNewsIfNeeded();
+    const retry = await supabaseAdmin
+      .from("tech_news")
+      .select("*")
+      .eq("is_published", true)
+      .order("created_at", { ascending: false });
+    data = retry.data || [];
+  }
+
+  return (data || []).map(toPublicNewsItem);
+}
+
+const getCachedPublicNews = unstable_cache(
+  async () => fetchPublicNewsFromDb(),
+  ["public-news-v1"],
+  {
+    revalidate: 120,
+    tags: [NEWS_CACHE_TAG],
+  }
+);
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const slug = searchParams.get("slug");
     const id = searchParams.get("id");
     const includeDrafts = searchParams.get("includeDrafts") === "true";
-    const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
-    const allowDrafts = includeDrafts && isAdmin;
+    const bypassEdge =
+      searchParams.has("fresh") || searchParams.has("t");
+
+    const hasAdminCookie = Boolean(
+      req.cookies.get(COOKIE_NAME)?.value ||
+        req.cookies.get("axon_admin_session")?.value
+    );
 
     if (slug || id) {
       const targetKey = decodeURIComponent(String(slug || id || "")).trim();
-      let newsItem: any = null;
+      const isAdmin = hasAdminCookie
+        ? Boolean(await verifyAdminSession(req).catch(() => null))
+        : false;
 
-      if (UUID_REGEX.test(targetKey)) {
-        const { data } = await supabaseAdmin
-          .from("tech_news")
-          .select("*")
-          .eq("id", targetKey)
-          .maybeSingle();
-        newsItem = data;
-      }
-
-      if (!newsItem) {
-        const { data } = await supabaseAdmin
-          .from("tech_news")
-          .select("*")
-          .eq("slug", targetKey)
-          .maybeSingle();
-        newsItem = data;
-      }
-
-      if (!newsItem || (!isAdmin && newsItem.is_published === false)) {
+      if (isAdmin) {
+        let newsItem: any = null;
+        if (UUID_REGEX.test(targetKey)) {
+          const { data } = await supabaseAdmin
+            .from("tech_news")
+            .select("*")
+            .eq("id", targetKey)
+            .maybeSingle();
+          newsItem = data;
+        }
+        if (!newsItem) {
+          const { data } = await supabaseAdmin
+            .from("tech_news")
+            .select("*")
+            .eq("slug", targetKey)
+            .maybeSingle();
+          newsItem = data;
+        }
+        if (!newsItem) {
+          return NextResponse.json(
+            { success: false, data: null, news: null, message: "خبر یافت نشد." },
+            { status: 404, headers: PRIVATE_NOCACHE_HEADERS }
+          );
+        }
         return NextResponse.json(
-          { success: false, data: null, news: null, message: "خبر یافت نشد." },
-          { status: 404 }
+          { success: true, data: newsItem, news: newsItem },
+          { headers: PRIVATE_NOCACHE_HEADERS }
         );
       }
 
-      const safeItem = isAdmin ? newsItem : toPublicNewsItem(newsItem);
+      const publicList = await getCachedPublicNews();
+      const found = publicList.find(
+        (n: any) => String(n.id) === targetKey || String(n.slug || "") === targetKey
+      );
+      if (!found) {
+        return NextResponse.json(
+          { success: false, data: null, news: null, message: "خبر یافت نشد." },
+          { status: 404, headers: NOCACHE_HEADERS }
+        );
+      }
+
       return NextResponse.json(
-        { success: true, data: safeItem, news: safeItem },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
+        { success: true, data: found },
+        { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
       );
     }
 
-    let query = supabaseAdmin
-      .from("tech_news")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (!allowDrafts) {
-      query = query.eq("is_published", true);
-    }
-
-    let { data, error } = await query;
-    if (error) throw error;
-
-    // اگر هیچ خبری در دیتابیس نبود، به صورت خودکار از روی محصولات واقعی فروشگاه گزارش تحلیلی بساز
-    if (!data || data.length === 0) {
-      await autoSeedWeeklySeoNewsIfNeeded();
-      let retryQuery = supabaseAdmin
-        .from("tech_news")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (!allowDrafts) {
-        retryQuery = retryQuery.eq("is_published", true);
+    if (hasAdminCookie) {
+      const isAdmin = Boolean(await verifyAdminSession(req).catch(() => null));
+      if (isAdmin) {
+        let query = supabaseAdmin
+          .from("tech_news")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!includeDrafts) {
+          query = query.eq("is_published", true);
+        }
+        const { data, error } = await query;
+        if (error) throw error;
+        const adminList = data || [];
+        return NextResponse.json(
+          { success: true, data: adminList, news: adminList },
+          { headers: PRIVATE_NOCACHE_HEADERS }
+        );
       }
-      const retry = await retryQuery;
-      data = retry.data || [];
     }
 
-    const safeList = isAdmin ? data || [] : (data || []).map(toPublicNewsItem);
+    const safeList = await getCachedPublicNews();
     return NextResponse.json(
-      { success: true, data: safeList, news: safeList },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { success: true, data: safeList },
+      { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
     );
   } catch (err: any) {
     console.error("[GET /api/news]", err);
     return NextResponse.json(
       { success: false, data: [], news: [], message: "خطا در دریافت اخبار." },
-      { status: 500 }
+      { status: 500, headers: NOCACHE_HEADERS }
     );
   }
 }

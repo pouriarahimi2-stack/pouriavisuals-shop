@@ -218,8 +218,8 @@ export default function Header() {
       try {
         const [prodRes, blogRes] = await Promise.allSettled([
           fetch(force ? "/api/products?fresh=1&t=" + Date.now() : "/api/products", { cache: force ? "no-store" : "default" }),
-          fetch("/api/blogs?published=true&t=" + Date.now(), {
-            cache: "no-store",
+          fetch(force ? "/api/blogs?published=true&fresh=1&t=" + Date.now() : "/api/blogs?published=true", {
+            cache: force ? "no-store" : "default",
           }),
         ]);
 

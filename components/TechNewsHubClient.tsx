@@ -67,9 +67,10 @@ export default function TechNewsHubClient({
     }
   }, [initialNews]);
 
-  const fetchNews = async () => {
+  const fetchNews = async (isFresh = false) => {
     try {
-      const res = await fetch("/api/news?t=" + Date.now(), { cache: "no-store" });
+      const endpoint = isFresh ? "/api/news?fresh=1&t=" + Date.now() : "/api/news";
+      const res = await fetch(endpoint, { cache: isFresh ? "no-store" : "default" });
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         const seen = new Set<string>();
@@ -95,7 +96,7 @@ export default function TechNewsHubClient({
     const channel = supabase
       .channel("realtime-public-news-feed")
       .on("postgres_changes", { event: "*", schema: "public", table: "tech_news" }, () =>
-        fetchNews()
+        fetchNews(true)
       )
       .subscribe();
 

@@ -1,5 +1,6 @@
 // File Path: app/api/categories/route.ts
-import { revalidateStorefront } from "@/lib/revalidateStore";
+import { unstable_cache } from "next/cache";
+import { revalidateStorefront, CATEGORIES_CACHE_TAG, PRODUCTS_CACHE_TAG } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -14,60 +15,92 @@ function makeCategorySlug(input: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-export async function GET() {
-  try {
-    const [{ data: categories, error }, { data: prodRows }] = await Promise.all([
-      supabaseAdmin.from("categories").select("*").order("created_at", { ascending: true }),
-      supabaseAdmin.from("products").select("category"),
-    ]);
+const NOCACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+};
 
-    if (error) {
-      console.warn("Categories table warning:", error.message);
+const PUBLIC_CDN_HEADERS = {
+  "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=60, stale-while-revalidate=120",
+  "CDN-Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+};
+
+async function fetchCategoriesFromDb(): Promise<any[]> {
+  const [{ data: categories, error }, { data: prodRows }] = await Promise.all([
+    supabaseAdmin.from("categories").select("*").order("created_at", { ascending: true }),
+    supabaseAdmin.from("products").select("category"),
+  ]);
+
+  if (error) {
+    console.warn("Categories table warning:", error.message);
+  }
+
+  const combined: any[] = Array.isArray(categories)
+    ? categories.map((c: any) => ({
+        id: c.id,
+        name: c.name || c.title || "",
+        title: c.title || c.name || "",
+        slug: c.slug || makeCategorySlug(String(c.name || c.title || "")) || "category",
+        description: c.description ?? null,
+        icon: c.icon || "📁",
+        ...(c.image_url !== undefined ? { image_url: c.image_url } : {}),
+        ...(c.sort_order !== undefined ? { sort_order: c.sort_order } : {}),
+        is_active: c.is_active !== false,
+        ...(c.created_at !== undefined ? { created_at: c.created_at } : {}),
+      }))
+    : [];
+  const seenNames = new Set<string>(
+    combined.map((c: any) => String(c.name || c.title || "").trim())
+  );
+
+  // ادغام خودکار دسته‌بندی‌های ثبت‌شده روی کالاهای کاتالوگ
+  (prodRows || []).forEach((row: any) => {
+    const catName = String(row?.category || "").trim();
+    if (catName && !seenNames.has(catName)) {
+      seenNames.add(catName);
+      const slug = makeCategorySlug(catName) || "category";
+      combined.push({
+        id: "cat_" + slug,
+        name: catName,
+        title: catName,
+        slug,
+        description: null,
+        icon: "📁",
+        is_active: true,
+      });
     }
+  });
 
-    const combined: any[] = Array.isArray(categories)
-      ? categories.map((c: any) => ({
-          id: c.id,
-          name: c.name || c.title || "",
-          title: c.title || c.name || "",
-          slug: c.slug || makeCategorySlug(String(c.name || c.title || "")) || "category",
-          description: c.description ?? null,
-          icon: c.icon || "📁",
-          ...(c.image_url !== undefined ? { image_url: c.image_url } : {}),
-          ...(c.sort_order !== undefined ? { sort_order: c.sort_order } : {}),
-          is_active: c.is_active !== false,
-          ...(c.created_at !== undefined ? { created_at: c.created_at } : {}),
-        }))
-      : [];
-    const seenNames = new Set<string>(
-      combined.map((c: any) => String(c.name || c.title || "").trim())
+  return combined;
+}
+
+const getCachedPublicCategories = unstable_cache(
+  async () => fetchCategoriesFromDb(),
+  ["public-categories-v1"],
+  {
+    revalidate: 120,
+    tags: [CATEGORIES_CACHE_TAG, PRODUCTS_CACHE_TAG],
+  }
+);
+
+export async function GET(req: NextRequest) {
+  try {
+    const bypassEdge =
+      req.nextUrl.searchParams.has("fresh") || req.nextUrl.searchParams.has("t");
+    const combined = await getCachedPublicCategories();
+
+    return NextResponse.json(
+      {
+        success: true,
+        categories: combined,
+        data: combined,
+      },
+      { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
     );
-
-    // ادغام خودکار دسته‌بندی‌های ثبت‌شده روی کالاهای کاتالوگ
-    (prodRows || []).forEach((row: any) => {
-      const catName = String(row?.category || "").trim();
-      if (catName && !seenNames.has(catName)) {
-        seenNames.add(catName);
-        const slug = makeCategorySlug(catName) || "category";
-        combined.push({
-          id: "cat_" + slug,
-          name: catName,
-          title: catName,
-          slug,
-          description: null,
-          icon: "📁",
-          is_active: true,
-        });
-      }
-    });
-
-    return NextResponse.json({
-      success: true,
-      categories: combined,
-      data: combined,
-    });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, message: "خطا در دریافت دسته‌بندی‌ها." }, { status: 500 });
+  } catch {
+    return NextResponse.json(
+      { success: false, message: "خطا در دریافت دسته‌بندی‌ها." },
+      { status: 500, headers: NOCACHE_HEADERS }
+    );
   }
 }
 

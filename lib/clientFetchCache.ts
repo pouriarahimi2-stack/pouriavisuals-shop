@@ -435,7 +435,8 @@ export async function fetchCategoriesCached(options?: {
 
   const run = async (): Promise<any[]> => {
     try {
-      const res = await fetch("/api/categories?t=" + Date.now(), { cache: "no-store" });
+      const endpoint = force ? "/api/categories?fresh=1&t=" + Date.now() : "/api/categories";
+      const res = await fetch(endpoint, { cache: force ? "no-store" : "default" });
       if (!res.ok) return categoriesCache ? categoriesCache.value : [];
       const json = (await res.json().catch(() => null)) as any;
       const list = Array.isArray(json?.categories)

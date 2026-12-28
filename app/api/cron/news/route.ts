@@ -1,6 +1,7 @@
 // File Path: app/api/cron/news/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { autoSeedWeeklySeoNewsIfNeeded } from "@/app/api/news/route";
+import { revalidateStorefront } from "@/lib/revalidateStore";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   const cronSecret =
     process.env.CRON_SECRET || process.env.ADMIN_SESSION_SECRET;
 
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  if (cronSecret && authHeader !== "Bearer " + cronSecret) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
 
   try {
     await autoSeedWeeklySeoNewsIfNeeded();
+    revalidateStorefront("news");
     return NextResponse.json({
       success: true,
       message: "بررسی و به‌روزرسانی اخبار با موفقیت انجام شد.",

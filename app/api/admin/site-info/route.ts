@@ -20,13 +20,41 @@ const SENSITIVE_TOP_LEVEL_FIELDS: string[] = [
   "ippanel_api_key",
   "smtp_password",
   "supabase_service_key",
+  "password_hash",
+  "pin_hash",
 ];
 
 const SENSITIVE_LAYOUT_FIELDS: string[] = [
   "ai_provider_config",
   "auth_security_config",
   "gemini_api_key",
+  "admin_users_registry",
+  "admin_permissions_map",
+  "pending_otps",
+  "revoked_admin_sids",
+  "backup_history",
+  "backup_records",
+  "data_deletion_requests",
+  "admin_audit_logs",
 ];
+
+const SENSITIVE_KEY_RX =
+  /password_hash|pin_hash|password|secret|service_role|service_key|api_key|private_key|smtp_pass|merchant_id/i;
+
+function deepScrubSensitive<T>(val: T, depth = 0): T {
+  if (depth > 8 || val === null || val === undefined || typeof val !== "object") {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => deepScrubSensitive(item, depth + 1)) as unknown as T;
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(val as Record<string, any>)) {
+    if (SENSITIVE_KEY_RX.test(k)) continue;
+    out[k] = deepScrubSensitive(v, depth + 1);
+  }
+  return out as T;
+}
 
 function stripSensitive<T extends Record<string, any>>(
   obj: T,
@@ -34,10 +62,13 @@ function stripSensitive<T extends Record<string, any>>(
 ): T {
   const clone = { ...obj };
   fields.forEach((f) => delete clone[f]);
-  return clone as T;
+  return deepScrubSensitive(clone) as T;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.res;
+
   try {
     const rawRow = (await getMasterSiteInfoRow()) || {};
     const safeRow = stripSensitive(rawRow, SENSITIVE_TOP_LEVEL_FIELDS);

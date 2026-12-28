@@ -40,6 +40,17 @@ const SENSITIVE_LAYOUT_FIELDS: string[] = [
   "slider_analytics",
   "pending_otps",
   "revoked_admin_sids",
+  "subadmin_monitoring_ledger",
+  "gsc_config",
+  "verified_chat_leads",
+  "live_chat_last_alert",
+  "live_chat_sessions",
+  "crm_archived_phones",
+  "back_in_stock_alerts",
+  "device_analytics",
+  "source_analytics",
+  "admin_sessions",
+  "login_attempts",
 ];
 
 const SENSITIVE_KEY_RX =
@@ -66,6 +77,15 @@ function stripSensitive<T extends Record<string, any>>(obj: T, fields: string[])
   return deepScrubSensitive(clone) as T;
 }
 
+function omitDuplicateDataUrl(value: unknown, canonical: string): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("data:") && canonical && trimmed === canonical) {
+    return undefined;
+  }
+  return value;
+}
+
 export async function GET() {
   try {
     const rawRow = (await getMasterSiteInfoRow()) || {};
@@ -78,7 +98,7 @@ export async function GET() {
         ? rawRow.homepage_layout_config
         : {};
 
-    // حذف فیلدهای حساس از layout
+    // حذف فیلدهای حساس و کالکشن‌های داخلی/PII از layout
     const cleanLayoutCfg = stripSensitive(rawLayout, SENSITIVE_LAYOUT_FIELDS);
 
     // اگر auth_security_config وجود داشت فقط بخش عمومی‌اش رو برگردون
@@ -113,6 +133,12 @@ export async function GET() {
         ? String(tbHeader.faviconUrl).trim()
         : String(persisted.favicon_url || safeRow.favicon_url || "/favicon.ico").trim();
 
+    const resolvedAppleIcon = String(
+      (systemSettings as any)?.apple_touch_icon_url ||
+        persisted.apple_touch_icon_url ||
+        resolvedFavicon
+    ).trim();
+
     const resolvedSiteName =
       tbHeader.brandName !== undefined
         ? String(tbHeader.brandName)
@@ -138,36 +164,89 @@ export async function GET() {
         ? String(tbHeader.announcementText)
         : String(persisted.header_announcement ?? safeRow.header_announcement ?? "");
 
-    const enrichedTbConfig = {
+    const compactGlobalHeader: Record<string, any> = {
+      ...tbHeader,
+      brandName: resolvedSiteName,
+    };
+    const wireHeaderLogo = omitDuplicateDataUrl(resolvedHeaderLogo, resolvedHeaderLogo);
+    if (wireHeaderLogo === undefined) delete compactGlobalHeader.logoUrl;
+    else compactGlobalHeader.logoUrl = wireHeaderLogo;
+
+    const wireFavicon = omitDuplicateDataUrl(resolvedFavicon, resolvedFavicon);
+    if (wireFavicon === undefined) delete compactGlobalHeader.faviconUrl;
+    else compactGlobalHeader.faviconUrl = wireFavicon;
+
+    const compactGlobalFooter: Record<string, any> = {
+      ...tbFooter,
+    };
+    const wireFooterLogo = omitDuplicateDataUrl(resolvedFooterLogo, resolvedFooterLogo);
+    if (wireFooterLogo === undefined) delete compactGlobalFooter.footerLogoUrl;
+    else compactGlobalFooter.footerLogoUrl = wireFooterLogo;
+
+    const compactTbConfig = {
       ...(cleanLayoutCfg.theme_builder_config || {}),
-      globalHeader: {
-        ...tbHeader,
-        brandName: resolvedSiteName,
-        logoUrl: resolvedHeaderLogo,
-        faviconUrl: resolvedFavicon,
-      },
-      globalFooter: {
-        ...tbFooter,
-        footerLogoUrl: resolvedFooterLogo,
-      },
+      globalHeader: compactGlobalHeader,
+      globalFooter: compactGlobalFooter,
       deviceOffers: {
         ...DEFAULT_DEVICE_OFFERS,
         ...(cleanLayoutCfg?.theme_builder_config?.deviceOffers || cleanLayoutCfg?.deviceOffers || {}),
       },
     };
 
-    const enrichedPayload = {
+    // حذف تکرارهای سنگین Base64 از system_settings در خروجی شبکه (سمت کلاینت هیدراته می‌شود)
+    const compactSystemSettings: Record<string, any> = { ...(systemSettings as any) };
+    if (omitDuplicateDataUrl(compactSystemSettings.logo_url, resolvedHeaderLogo) === undefined) {
+      delete compactSystemSettings.logo_url;
+    }
+    if (omitDuplicateDataUrl(compactSystemSettings.footer_logo_url, resolvedFooterLogo) === undefined) {
+      delete compactSystemSettings.footer_logo_url;
+    }
+    if (omitDuplicateDataUrl(compactSystemSettings.favicon_url, resolvedFavicon) === undefined) {
+      delete compactSystemSettings.favicon_url;
+    }
+    if (
+      omitDuplicateDataUrl(compactSystemSettings.apple_touch_icon_url, resolvedFavicon) === undefined ||
+      omitDuplicateDataUrl(compactSystemSettings.apple_touch_icon_url, resolvedAppleIcon) === undefined
+    ) {
+      delete compactSystemSettings.apple_touch_icon_url;
+    }
+
+    // حذف زیرشاخه‌های تکراری از homepage_layout_config در خروجی شبکه (سمت کلاینت هیدراته می‌شود)
+    const compactLayoutCfg: Record<string, any> = { ...cleanLayoutCfg };
+    delete compactLayoutCfg._persisted_identity;
+    delete compactLayoutCfg.store_settings;
+    delete compactLayoutCfg.system_settings;
+    delete compactLayoutCfg.theme_builder_config;
+
+    if (compactLayoutCfg.footer && typeof compactLayoutCfg.footer === "object") {
+      const fClone = { ...compactLayoutCfg.footer };
+      if (omitDuplicateDataUrl(fClone.logoUrl, resolvedFooterLogo) === undefined) delete fClone.logoUrl;
+      if (omitDuplicateDataUrl(fClone.footerLogoUrl, resolvedFooterLogo) === undefined) delete fClone.footerLogoUrl;
+      compactLayoutCfg.footer = fClone;
+    }
+    if (
+      compactLayoutCfg.header &&
+      typeof compactLayoutCfg.header === "object" &&
+      compactLayoutCfg.header.brand &&
+      typeof compactLayoutCfg.header.brand === "object"
+    ) {
+      const bClone = { ...compactLayoutCfg.header.brand };
+      if (omitDuplicateDataUrl(bClone.logoUrl, resolvedHeaderLogo) === undefined) delete bClone.logoUrl;
+      compactLayoutCfg.header = { ...compactLayoutCfg.header, brand: bClone };
+    }
+
+    const compactPayload: Record<string, any> = {
       ...safeRow,
       site_name: resolvedSiteName,
-      storeName: resolvedSiteName,
       tagline: resolvedTagline,
       description: resolvedDesc,
       footer_text: resolvedFooterText,
       logo_url: resolvedHeaderLogo,
-      logoUrl: resolvedHeaderLogo,
       footer_logo_url: resolvedFooterLogo,
-      footerLogoUrl: resolvedFooterLogo,
       favicon_url: resolvedFavicon,
+      ...(resolvedAppleIcon && resolvedAppleIcon !== resolvedFavicon
+        ? { apple_touch_icon_url: resolvedAppleIcon }
+        : {}),
       header_announcement: resolvedAnnouncement,
       phone:
         tbFooter.supportPhone !== undefined
@@ -185,26 +264,22 @@ export async function GET() {
         tbFooter.workingHours !== undefined
           ? String(tbFooter.workingHours)
           : String(persisted.working_hours ?? safeRow.working_hours ?? ""),
-      homepage_layout_config: {
-        ...cleanLayoutCfg,
-        theme_builder_config: enrichedTbConfig,
-        system_settings: systemSettings,
-        store_settings: systemSettings,
-      },
-      theme_builder_config: enrichedTbConfig,
+      homepage_layout_config: compactLayoutCfg,
+      theme_builder_config: compactTbConfig,
       navigation_menu: safeRow.navigation_menu || cleanLayoutCfg.navigation_menu || [],
-      settings: systemSettings,
-      system_settings: systemSettings,
+      system_settings: compactSystemSettings,
     };
+
+    delete compactPayload.logoUrl;
+    delete compactPayload.footerLogoUrl;
+    delete compactPayload.storeName;
+    delete compactPayload.store_name;
+    delete compactPayload.settings;
 
     return NextResponse.json(
       {
         success: true,
-        data: enrichedPayload,
-        siteInfo: enrichedPayload,
-        settings: systemSettings,
-        system_settings: systemSettings,
-        ...enrichedPayload,
+        data: compactPayload,
       },
       { headers: NOCACHE_HEADERS }
     );

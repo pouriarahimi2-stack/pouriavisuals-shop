@@ -109,6 +109,124 @@ export function subscribeSiteInfoCache(
   };
 }
 
+export function hydrateSiteInfoPayload(
+  raw: Record<string, unknown>
+): Record<string, unknown> {
+  if (!raw || typeof raw !== "object") return {};
+  const payload: Record<string, any> = { ...raw };
+
+  const logoUrl = typeof payload.logo_url === "string" ? payload.logo_url : String(payload.logoUrl || "");
+  const footerLogoUrl =
+    typeof payload.footer_logo_url === "string"
+      ? payload.footer_logo_url
+      : String(payload.footerLogoUrl || "");
+  const faviconUrl =
+    typeof payload.favicon_url === "string" && payload.favicon_url
+      ? payload.favicon_url
+      : "/favicon.ico";
+  const appleIconUrl =
+    typeof payload.apple_touch_icon_url === "string" && payload.apple_touch_icon_url
+      ? payload.apple_touch_icon_url
+      : faviconUrl;
+  const siteName = String(payload.site_name || payload.storeName || payload.store_name || "");
+
+  payload.site_name = siteName;
+  payload.storeName = siteName;
+  payload.store_name = siteName;
+  payload.logo_url = logoUrl;
+  payload.logoUrl = logoUrl;
+  payload.footer_logo_url = footerLogoUrl;
+  payload.footerLogoUrl = footerLogoUrl;
+  payload.favicon_url = faviconUrl;
+  payload.apple_touch_icon_url = appleIconUrl;
+
+  const baseSys =
+    payload.system_settings && typeof payload.system_settings === "object"
+      ? { ...(payload.system_settings as Record<string, any>) }
+      : payload.settings && typeof payload.settings === "object"
+      ? { ...(payload.settings as Record<string, any>) }
+      : {};
+
+  if (baseSys.logo_url === undefined) baseSys.logo_url = logoUrl;
+  if (baseSys.footer_logo_url === undefined) baseSys.footer_logo_url = footerLogoUrl;
+  if (baseSys.favicon_url === undefined) baseSys.favicon_url = faviconUrl;
+  if (baseSys.apple_touch_icon_url === undefined) baseSys.apple_touch_icon_url = appleIconUrl;
+
+  payload.system_settings = baseSys;
+  payload.settings = baseSys;
+
+  const baseTb =
+    payload.theme_builder_config && typeof payload.theme_builder_config === "object"
+      ? { ...(payload.theme_builder_config as Record<string, any>) }
+      : {};
+
+  const gh =
+    baseTb.globalHeader && typeof baseTb.globalHeader === "object"
+      ? { ...baseTb.globalHeader }
+      : {};
+  if (gh.logoUrl === undefined) gh.logoUrl = logoUrl;
+  if (gh.faviconUrl === undefined) gh.faviconUrl = faviconUrl;
+  if (gh.brandName === undefined) gh.brandName = siteName;
+  baseTb.globalHeader = gh;
+
+  const gf =
+    baseTb.globalFooter && typeof baseTb.globalFooter === "object"
+      ? { ...baseTb.globalFooter }
+      : {};
+  if (gf.footerLogoUrl === undefined) gf.footerLogoUrl = footerLogoUrl;
+  baseTb.globalFooter = gf;
+
+  payload.theme_builder_config = baseTb;
+
+  const layoutCfg =
+    payload.homepage_layout_config && typeof payload.homepage_layout_config === "object"
+      ? { ...(payload.homepage_layout_config as Record<string, any>) }
+      : {};
+
+  layoutCfg.theme_builder_config = baseTb;
+  layoutCfg.system_settings = baseSys;
+  layoutCfg.store_settings = baseSys;
+  layoutCfg._persisted_identity = {
+    ...(layoutCfg._persisted_identity && typeof layoutCfg._persisted_identity === "object"
+      ? layoutCfg._persisted_identity
+      : {}),
+    site_name: siteName,
+    tagline: payload.tagline ?? "",
+    description: payload.description ?? "",
+    footer_text: payload.footer_text ?? "",
+    header_announcement: payload.header_announcement ?? "",
+    phone: payload.phone ?? "",
+    email: payload.email ?? "",
+    address: payload.address ?? "",
+    working_hours: payload.working_hours ?? "",
+    logo_url: logoUrl,
+    footer_logo_url: footerLogoUrl,
+    favicon_url: faviconUrl,
+    apple_touch_icon_url: appleIconUrl,
+  };
+
+  if (layoutCfg.footer && typeof layoutCfg.footer === "object") {
+    const fObj = { ...layoutCfg.footer };
+    if (fObj.logoUrl === undefined) fObj.logoUrl = footerLogoUrl;
+    if (fObj.footerLogoUrl === undefined) fObj.footerLogoUrl = footerLogoUrl;
+    layoutCfg.footer = fObj;
+  }
+
+  if (
+    layoutCfg.header &&
+    typeof layoutCfg.header === "object" &&
+    layoutCfg.header.brand &&
+    typeof layoutCfg.header.brand === "object"
+  ) {
+    const bObj = { ...layoutCfg.header.brand };
+    if (bObj.logoUrl === undefined) bObj.logoUrl = logoUrl;
+    layoutCfg.header = { ...layoutCfg.header, brand: bObj };
+  }
+
+  payload.homepage_layout_config = layoutCfg;
+  return payload;
+}
+
 export async function fetchSiteInfoCached(options?: {
   force?: boolean;
   ttlMs?: number;
@@ -132,7 +250,7 @@ export async function fetchSiteInfoCached(options?: {
       const json = (await res.json()) as Record<string, unknown>;
       const rawPayload = json.data || json.siteInfo || json;
       if (rawPayload && typeof rawPayload === "object") {
-        const payload = rawPayload as Record<string, unknown>;
+        const payload = hydrateSiteInfoPayload(rawPayload as Record<string, unknown>);
         setCachedSiteInfo(payload);
         return payload;
       }

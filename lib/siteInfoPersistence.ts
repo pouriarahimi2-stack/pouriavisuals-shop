@@ -1,6 +1,56 @@
 // File Path: lib/siteInfoPersistence.ts
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { DEFAULT_HOMEPAGE_LAYOUT_CONFIG } from "@/services/siteInfoService";
+import { revalidateSiteInfoCache } from "@/lib/revalidateStore";
+
+const PUBLIC_SITE_INFO_LAYOUT_KEYS = [
+  "theme_builder_config",
+  "system_settings",
+  "store_settings",
+  "header",
+  "footer",
+  "hero",
+  "homeSections",
+  "productsSection",
+  "showcase3D",
+  "globalBackground",
+  "navigation_menu",
+  "bannerSizing",
+  "deviceOffers",
+  "deviceOverrides",
+  "customPageSections",
+  "approvedSliderBanners",
+  "maintenanceMode",
+  "maintenanceMessage",
+  "seo_technical_config",
+  "blog_post_authors",
+  "noIndex",
+  "disallowRobots",
+  "vatPercent",
+  "postShippingCost",
+  "tipaxShippingCost",
+  "defaultShippingCost",
+  "freeShippingThreshold",
+  "allowGuestCheckout",
+  "autoSendOrderSms",
+  "adminSidebarLabels",
+];
+
+function shouldInvalidatePublicSiteInfo(
+  existingRow: any,
+  updatedLayout: Record<string, any>,
+  topLevelFields: Record<string, any>
+): boolean {
+  if (!existingRow) return true;
+  if (topLevelFields && Object.keys(topLevelFields).length > 0) return true;
+  const prevLayout = existingRow?.homepage_layout_config || {};
+  for (const key of PUBLIC_SITE_INFO_LAYOUT_KEYS) {
+    if (key in updatedLayout && updatedLayout[key] !== prevLayout[key]) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function pickNonEmpty(...vals: any[]): string {
   for (const v of vals) {
@@ -220,6 +270,10 @@ export async function saveMasterSiteInfoRow(
       } catch {}
     }
 
+    if (shouldInvalidatePublicSiteInfo(existingRow, cleanUpdatedLayout, topLevelFields)) {
+      revalidateSiteInfoCache();
+    }
+
     return {
       ok: true,
       savedRow: {
@@ -240,6 +294,10 @@ export async function saveMasterSiteInfoRow(
       ])
       .select()
       .maybeSingle();
+
+    if (!insErr) {
+      revalidateSiteInfoCache();
+    }
 
     return {
       ok: !insErr,

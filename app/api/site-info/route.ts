@@ -1,5 +1,6 @@
 // File Path: app/api/site-info/route.ts
-import { revalidateStorefront } from "@/lib/revalidateStore";
+import { unstable_cache } from "next/cache";
+import { revalidateStorefront, SITE_INFO_CACHE_TAG } from "@/lib/revalidateStore";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/authSecurityHelper";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
@@ -10,6 +11,11 @@ export const dynamic = "force-dynamic";
 
 const NOCACHE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+};
+
+const PUBLIC_CDN_HEADERS = {
+  "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=30, stale-while-revalidate=120",
+  "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
 };
 
 // فیلدهایی که هرگز نباید در پاسخ عمومی دیده شوند
@@ -86,8 +92,7 @@ function omitDuplicateDataUrl(value: unknown, canonical: string): string | undef
   return value;
 }
 
-export async function GET() {
-  try {
+async function buildCompactPublicSiteInfo(): Promise<Record<string, any>> {
     const rawRow = (await getMasterSiteInfoRow()) || {};
 
     // حذف فیلدهای حساس از root رکورد
@@ -276,12 +281,30 @@ export async function GET() {
     delete compactPayload.store_name;
     delete compactPayload.settings;
 
+    return compactPayload;
+}
+
+const getCachedPublicSiteInfo = unstable_cache(
+  async () => buildCompactPublicSiteInfo(),
+  ["public-site-info-v1"],
+  {
+    revalidate: 300,
+    tags: [SITE_INFO_CACHE_TAG],
+  }
+);
+
+export async function GET(req: NextRequest) {
+  try {
+    const bypassEdge =
+      req.nextUrl.searchParams.has("fresh") || req.nextUrl.searchParams.has("t");
+    const compactPayload = await getCachedPublicSiteInfo();
+
     return NextResponse.json(
       {
         success: true,
         data: compactPayload,
       },
-      { headers: NOCACHE_HEADERS }
+      { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
     );
   } catch (err: any) {
     return NextResponse.json(

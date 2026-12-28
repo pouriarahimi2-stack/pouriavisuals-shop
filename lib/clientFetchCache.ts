@@ -243,8 +243,9 @@ export async function fetchSiteInfoCached(options?: {
 
   const run = async (): Promise<Record<string, unknown> | null> => {
     try {
-      const res = await fetch("/api/site-info?t=" + Date.now(), {
-        cache: "no-store",
+      const endpoint = force ? "/api/site-info?fresh=1&t=" + Date.now() : "/api/site-info";
+      const res = await fetch(endpoint, {
+        cache: force ? "no-store" : "default",
       });
       if (!res.ok) return siteInfoCache ? siteInfoCache.value : null;
       const json = (await res.json()) as Record<string, unknown>;

@@ -1,5 +1,7 @@
 // File Path: lib/revalidateStore.ts
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+
+export const SITE_INFO_CACHE_TAG = "site-info";
 
 export type RevalidateScope =
   | "all"
@@ -9,9 +11,18 @@ export type RevalidateScope =
   | "news"
   | "settings";
 
+export function revalidateSiteInfoCache() {
+  try {
+    revalidateTag(SITE_INFO_CACHE_TAG);
+  } catch (err) {
+    console.warn("Revalidate site-info tag skipped:", err);
+  }
+}
+
 export function revalidateStorefront(scope: RevalidateScope = "all") {
   try {
     if (scope === "all" || scope === "settings") {
+      revalidateSiteInfoCache();
       revalidatePath("/", "layout");
       revalidatePath("/llms.txt");
       revalidatePath("/sitemap.xml");
@@ -28,6 +39,7 @@ export function revalidateStorefront(scope: RevalidateScope = "all") {
     }
 
     if (scope === "banners") {
+      revalidateSiteInfoCache();
       revalidatePath("/");
       return;
     }

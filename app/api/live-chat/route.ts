@@ -1,5 +1,6 @@
 // File Path: app/api/live-chat/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { notifyLiveChatTelegram } from "@/lib/telegramNotifier";
 import crypto from "crypto";
 import { getMasterSiteInfoRow, saveMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
@@ -447,6 +448,20 @@ export async function POST(req: NextRequest) {
         {}
       );
 
+      if (isNewSession) {
+        after(() => {
+          void notifyLiveChatTelegram({
+            eventType: "new_session",
+            sessionId: existing.sessionId,
+            customerName: existing.fullName,
+            customerPhone: existing.phone,
+            messageText: "👋 شروع گفتگوی جدید توسط کاربر در پشتیبانی آنلاین آکسون کور",
+            platform,
+            createdAt: nowIso,
+          }).catch(() => {});
+        });
+      }
+
       const token = signChatToken(existing.sessionId, existing.phone);
       return NextResponse.json({
         success: true,
@@ -587,6 +602,21 @@ export async function POST(req: NextRequest) {
         },
         {}
       );
+
+      after(() => {
+        void notifyLiveChatTelegram({
+          eventType: "customer_message",
+          sessionId: targetSession.sessionId,
+          customerName: targetSession.fullName,
+          customerPhone: targetSession.phone,
+          messageText: displayMsgText,
+          linkUrl: safeLink,
+          hasAttachment,
+          attachmentName: newMsg.attachmentName,
+          platform: targetSession.platform || "دسکتاپ",
+          createdAt: nowIso,
+        }).catch(() => {});
+      });
 
       return NextResponse.json({
         success: true,

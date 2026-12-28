@@ -31,7 +31,7 @@ const SENSITIVE_LAYOUT_FIELDS: string[] = [
   "admin_users_registry",
   "admin_permissions_map",
   "pending_otps",
-  "revoked_admin_sids",
+  "revoked_admin_sids", "telegram_notifications_config",
   "backup_history",
   "backup_records",
   "data_deletion_requests",

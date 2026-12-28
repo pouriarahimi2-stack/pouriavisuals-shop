@@ -33,6 +33,7 @@ const OWNER_ONLY_READ_PREFIXES = [
   "/api/admin/roles",
   "/api/admin/audit-logs",
   "/api/admin/monitoring",
+  "/api/admin/telegram-notifications",
 ];
 
 async function resolveLiveAdminSession(req: NextRequest): Promise<AdminSessionPayload | null> {

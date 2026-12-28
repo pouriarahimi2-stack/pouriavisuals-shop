@@ -1,5 +1,6 @@
 // File Path: app/api/checkout/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { notifyNewOrderTelegram } from "@/lib/telegramNotifier";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyPhoneTokenSignature } from "@/app/api/send-otp/route";
 import { verifyCustomerToken, CUSTOMER_COOKIE_NAME } from "@/lib/customerSession";
@@ -663,6 +664,28 @@ export async function POST(req: NextRequest) {
         vatAmount,
         couponCode: validCouponRow?.code || null,
       },
+    });
+
+    after(() => {
+      void notifyNewOrderTelegram({
+        orderId: savedOrder.id,
+        orderNumber: String(savedOrder.order_number || orderNumber),
+        customerName: fullName,
+        customerPhone: cleanPhone,
+        province,
+        city,
+        shippingMethod: resolvedShippingMethod,
+        finalAmount,
+        walletUsedAmount,
+        isPaidFullyByWallet,
+        couponCode: validCouponRow?.code || null,
+        items: verifiedItems.map((it: any) => ({
+          title: String(it.title || it.name || "کالا"),
+          quantity: Math.max(1, Number(it.quantity || 1)),
+          price: Number(it.price || 0),
+        })),
+        storeDomain,
+      }).catch(() => {});
     });
 
     return NextResponse.json({

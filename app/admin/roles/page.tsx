@@ -6,6 +6,7 @@ import { adminConfirm } from "@/lib/adminDialog";
 import { soundEngine } from "@/lib/soundEngine";
 import { supabase } from "@/lib/supabase";
 import { canRoleWriteModule } from "@/lib/roleWriteFirewall";
+import TelegramNotificationsManager from "@/components/admin/TelegramNotificationsManager";
 
 interface AdminUserItem {
   id: string;
@@ -707,6 +708,8 @@ export default function AdminRolesPage() {
           )}
         </div>
       </div>
+
+      <TelegramNotificationsManager users={users} />
     </div>
   );
 }

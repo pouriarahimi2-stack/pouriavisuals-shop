@@ -51,6 +51,7 @@ const SENSITIVE_LAYOUT_FIELDS: string[] = [
   "verified_chat_leads",
   "live_chat_last_alert",
   "live_chat_sessions",
+  "telegram_notifications_config",
   "crm_archived_phones",
   "back_in_stock_alerts",
   "device_analytics",

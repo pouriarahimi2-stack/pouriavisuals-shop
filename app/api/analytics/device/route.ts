@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { getMasterSiteInfoRow, saveMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { requireAdmin } from "@/lib/authSecurityHelper";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,10 @@ function detectSource(
   return "referral";
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.res;
+
   try {
     const [siteRow, ordersRes] = await Promise.all([
       getMasterSiteInfoRow(),

@@ -47,14 +47,6 @@ export default function AdminLoginPage() {
           "admin_logged_in=true; path=/; max-age=" +
           7 * 24 * 60 * 60 +
           "; SameSite=Lax";
-        if (data.token) {
-          document.cookie =
-            "admin_session_token=" +
-            data.token +
-            "; path=/; max-age=" +
-            7 * 24 * 60 * 60 +
-            "; SameSite=Lax";
-        }
         if (data.user?.role === "superadmin" && data.user?.ui_theme) {
           try {
             localStorage.setItem(

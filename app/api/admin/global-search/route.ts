@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyPayload, COOKIE_NAME } from "@/lib/session";
 import { getAllAdminUsers } from "@/lib/adminUsersStorage";
 import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
+import { isAdminSessionRevoked } from "@/lib/sessionRevocation";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ async function resolveSessionAdmin(req: NextRequest) {
 
     const session = await verifyPayload(token);
     if (!session) return null;
+    if (session.sid && (await isAdminSessionRevoked(session.sid))) return null;
 
     const sessionAny = session as any;
     const allUsers = await getAllAdminUsers();
@@ -76,8 +78,9 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const rawQuery = String(searchParams.get("q") || "")
-      .replace(/[<>]/g, "")
-      .trim();
+      .replace(/[<>(),.*%'"\\]/g, "")
+      .trim()
+      .slice(0, 80);
 
     if (!rawQuery || rawQuery.length < 1) {
       return NextResponse.json({

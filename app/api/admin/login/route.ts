@@ -15,8 +15,10 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const clientIp =
+    req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("cf-connecting-ip")?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
     "127.0.0.1";
   const userAgent = req.headers.get("user-agent") || "";
 
@@ -92,7 +94,6 @@ export async function POST(req: NextRequest) {
         success: true,
         authenticated: true,
         message: "ورود موفقیت‌آمیز بود.",
-        token,
         user: {
           id: subUserMatch.id,
           username: subUserMatch.username,
@@ -183,7 +184,6 @@ export async function POST(req: NextRequest) {
           success: true,
           authenticated: true,
           message: "ورود موفقیت‌آمیز بود.",
-          token,
           user: {
             id: adminUser.id,
             username: adminUser.username,
@@ -256,7 +256,6 @@ export async function POST(req: NextRequest) {
           success: true,
           authenticated: true,
           message: "ورود مدیر ارشد موفقیت‌آمیز بود.",
-          token,
           user: {
             id: superRecord?.id || "master-superadmin",
             username: superRecord?.username || "admin",

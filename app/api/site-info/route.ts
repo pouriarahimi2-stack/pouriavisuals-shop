@@ -39,6 +39,7 @@ const SENSITIVE_LAYOUT_FIELDS: string[] = [
   "admin_audit_logs",
   "slider_analytics",
   "pending_otps",
+  "revoked_admin_sids",
 ];
 
 const SENSITIVE_KEY_RX =

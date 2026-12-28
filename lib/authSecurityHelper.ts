@@ -4,6 +4,7 @@ import { verifyPayload, COOKIE_NAME, AdminSessionPayload } from "@/lib/session";
 import { canRoleMutateApi } from "@/lib/roleWriteFirewall";
 import { getAllAdminUsers } from "@/lib/adminUsersStorage";
 import { recordSubAdminActivity, resolveSectionFromPath } from "@/lib/subAdminMonitor";
+import { isAdminSessionRevoked } from "@/lib/sessionRevocation";
 
 function resolveOtpSecret(): string {
   const secret =
@@ -16,6 +17,24 @@ function resolveOtpSecret(): string {
 
 export const OTP_HMAC_SECRET = resolveOtpSecret();
 
+function extractTrustedIp(req: NextRequest): string {
+  return (
+    req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("cf-connecting-ip")?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "127.0.0.1"
+  );
+}
+
+const OWNER_ONLY_READ_PREFIXES = [
+  "/api/admin/backup",
+  "/api/admin/users",
+  "/api/admin/roles",
+  "/api/admin/audit-logs",
+  "/api/admin/monitoring",
+];
+
 async function resolveLiveAdminSession(req: NextRequest): Promise<AdminSessionPayload | null> {
   try {
     const token =
@@ -24,6 +43,10 @@ async function resolveLiveAdminSession(req: NextRequest): Promise<AdminSessionPa
     if (!token) return null;
     const session = await verifyPayload(token);
     if (!session) return null;
+
+    if (session.sid && (await isAdminSessionRevoked(session.sid))) {
+      return null;
+    }
 
     if (session.username) {
       try {
@@ -47,18 +70,26 @@ async function resolveLiveAdminSession(req: NextRequest): Promise<AdminSessionPa
 function isRoleMutationBlocked(req: NextRequest, session: AdminSessionPayload | null): boolean {
   if (!session) return true;
   const method = String(req.method || "GET").toUpperCase();
+  const pathname = req.nextUrl?.pathname || "";
+  const cleanRole = String(session.role || "").trim().toLowerCase();
+
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    const pathname = req.nextUrl?.pathname || "";
+    if (
+      cleanRole !== "superadmin" &&
+      OWNER_ONLY_READ_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+    ) {
+      return true;
+    }
     const dlParam = req.nextUrl?.searchParams?.get("download");
     if (
-      String(session.role || "").toLowerCase() === "viewer_reporter" &&
+      cleanRole === "viewer_reporter" &&
       (dlParam || pathname.startsWith("/api/admin/export-products"))
     ) {
       return true;
     }
     return false;
   }
-  const pathname = req.nextUrl?.pathname || "";
+
   return !canRoleMutateApi(session.role, pathname);
 }
 
@@ -76,10 +107,7 @@ function logApiMutationEvent(
   ) {
     return;
   }
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "127.0.0.1";
+  const ip = extractTrustedIp(req);
   const ua = req.headers.get("user-agent") || "";
   const sec = resolveSectionFromPath(pathname);
 
@@ -91,8 +119,8 @@ function logApiMutationEvent(
     path: pathname,
     method,
     details: blocked
-      ? `⛔ تلاش غیرمجاز (${method}) در ${sec.title} مسدود شد`
-      : `✏️ اجرای عملیات (${method}) در ${sec.title}`,
+      ? "⛔ تلاش غیرمجاز (" + method + ") در " + sec.title + " مسدود شد"
+      : "✏️ اجرای عملیات (" + method + ") در " + sec.title + "",
     ip,
     userAgent: ua,
   }).catch(() => {});
@@ -133,7 +161,7 @@ export async function requireAdmin(req: NextRequest, _permission?: string) {
           success: false,
           readOnly: true,
           message:
-            "⛔ حساب شما در این بخش دارای سطح دسترسی «فقط مشاهده (Read-Only)» است و مجاز به ذخیره، ویرایش یا حذف اطلاعات نیستید.",
+            "⛔ حساب شما در این بخش دارای سطح دسترسی مجاز نیست و عملیات مسدود شد.",
         },
         { status: 403 }
       ),

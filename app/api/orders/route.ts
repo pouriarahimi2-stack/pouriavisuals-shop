@@ -1,7 +1,7 @@
 // File Path: app/api/orders/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
-import { verifyAdminSession } from "@/lib/authSecurityHelper";
+import { verifyAdminSession, requireAdmin } from "@/lib/authSecurityHelper";
 import { calculateOrderDiscount } from "@/lib/couponValidator";
 import { smsService } from "@/services/smsService";
 import { rateLimiter } from "@/lib/rateLimiter";
@@ -33,6 +33,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.res;
+
   try {
     const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
     const rateCheck = await rateLimiter.checkLimit(clientIp, "create_order", 10, 15);

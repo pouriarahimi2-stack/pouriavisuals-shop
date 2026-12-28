@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
+import { revalidateStorefront } from "@/lib/revalidateStore";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export async function POST(req: NextRequest) {
       .eq("category", oldName);
 
     if (error) throw error;
+    revalidateStorefront("products");
 
     return NextResponse.json({
       success: true,

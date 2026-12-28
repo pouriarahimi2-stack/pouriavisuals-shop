@@ -2,6 +2,8 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 
 export const SITE_INFO_CACHE_TAG = "site-info";
+export const PRODUCTS_CACHE_TAG = "products";
+export const BANNERS_CACHE_TAG = "banners";
 
 export type RevalidateScope =
   | "all"
@@ -19,9 +21,35 @@ export function revalidateSiteInfoCache() {
   }
 }
 
+export function revalidateProductsCache() {
+  try {
+    revalidateTag(PRODUCTS_CACHE_TAG);
+  } catch (err) {
+    console.warn("Revalidate products tag skipped:", err);
+  }
+}
+
+export function revalidateBannersCache() {
+  try {
+    revalidateTag(BANNERS_CACHE_TAG);
+  } catch (err) {
+    console.warn("Revalidate banners tag skipped:", err);
+  }
+}
+
 export function revalidateStorefront(scope: RevalidateScope = "all") {
   try {
-    if (scope === "all" || scope === "settings") {
+    if (scope === "all") {
+      revalidateSiteInfoCache();
+      revalidateProductsCache();
+      revalidateBannersCache();
+      revalidatePath("/", "layout");
+      revalidatePath("/llms.txt");
+      revalidatePath("/sitemap.xml");
+      return;
+    }
+
+    if (scope === "settings") {
       revalidateSiteInfoCache();
       revalidatePath("/", "layout");
       revalidatePath("/llms.txt");
@@ -30,6 +58,7 @@ export function revalidateStorefront(scope: RevalidateScope = "all") {
     }
 
     if (scope === "products") {
+      revalidateProductsCache();
       revalidatePath("/");
       revalidatePath("/products");
       revalidatePath("/products/[id]", "page");
@@ -39,6 +68,7 @@ export function revalidateStorefront(scope: RevalidateScope = "all") {
     }
 
     if (scope === "banners") {
+      revalidateBannersCache();
       revalidateSiteInfoCache();
       revalidatePath("/");
       return;

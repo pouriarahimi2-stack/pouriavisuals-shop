@@ -1,5 +1,7 @@
 // File Path: app/api/products/route.ts
-import { revalidateStorefront } from "@/lib/revalidateStore";
+import { unstable_cache } from "next/cache";
+import { revalidateStorefront, PRODUCTS_CACHE_TAG } from "@/lib/revalidateStore";
+import { COOKIE_NAME } from "@/lib/session";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { verifyAdminSession } from "@/lib/authSecurityHelper";
@@ -23,70 +25,125 @@ function filterRealUrls(arr: unknown[]): string[] {
     });
 }
 
+const NOCACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+};
+
+const PRIVATE_NOCACHE_HEADERS = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+};
+
+const PUBLIC_CDN_HEADERS = {
+  "Cache-Control": "public, max-age=0, must-revalidate, s-maxage=30, stale-while-revalidate=60",
+  "CDN-Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+};
+
+let lastExpiredSweepAt = 0;
+const EXPIRED_SWEEP_INTERVAL_MS = 120_000;
+
+function maybeReleaseExpiredOrders() {
+  const now = Date.now();
+  if (now - lastExpiredSweepAt > EXPIRED_SWEEP_INTERVAL_MS) {
+    lastExpiredSweepAt = now;
+    releaseExpiredPendingOrders({ maxAgeMinutes: 15 }).catch(() => {});
+  }
+}
+
+function toPublicProductItem(item: Record<string, any>) {
+  return {
+    id: item.id,
+    title: item.title,
+    name: item.name,
+    ...(item.slug !== undefined ? { slug: item.slug } : {}),
+    sku: item.sku,
+    brand: item.brand,
+    category: item.category,
+    price: item.price,
+    discount_price: item.discount_price,
+    discountPrice: item.discountPrice,
+    stock: item.stock,
+    is_available: item.is_available,
+    isAvailable: item.isAvailable,
+    image: item.image,
+    image_url: item.image_url,
+    images: item.images,
+    description: item.description,
+    short_description: item.short_description,
+    warranty: item.warranty,
+    meta_title: item.meta_title,
+    meta_description: item.meta_description,
+    specs: item.specs,
+    color_options: item.color_options,
+    shipping_type: item.shipping_type,
+    ...(item.variants !== undefined ? { variants: item.variants } : {}),
+    ...(item.tags !== undefined ? { tags: item.tags } : {}),
+    ...(item.is_featured !== undefined ? { is_featured: item.is_featured } : {}),
+    ...(item.featured !== undefined ? { featured: item.featured } : {}),
+    ...(item.rating !== undefined ? { rating: item.rating } : {}),
+    ...(item.reviews_count !== undefined ? { reviews_count: item.reviews_count } : {}),
+    ...(item.created_at !== undefined ? { created_at: item.created_at } : {}),
+    ...(item.updated_at !== undefined ? { updated_at: item.updated_at } : {}),
+  };
+}
+
+async function fetchPublicProductsFromDb(): Promise<Record<string, any>[]> {
+  const { data, error } = await supabaseAdmin
+    .from("products")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return (data || []).map((row) => toPublicProductItem(unpackProductRow(row)));
+}
+
+const getCachedPublicProducts = unstable_cache(
+  async () => fetchPublicProductsFromDb(),
+  ["public-products-v1"],
+  {
+    revalidate: 60,
+    tags: [PRODUCTS_CACHE_TAG],
+  }
+);
+
 export async function GET(req: NextRequest) {
   try {
-    // آزادسازی غیرمسدودکننده رزروهای منقضی‌شده (بیش از ۱۵ دقیقه) هنگام بارگذاری کاتالوگ
-    releaseExpiredPendingOrders({ maxAgeMinutes: 15 }).catch(() => {});
+    maybeReleaseExpiredOrders();
 
-    const isAdmin = await verifyAdminSession(req).catch(() => false);
+    const hasAdminCookie = Boolean(
+      req.cookies.get(COOKIE_NAME)?.value ||
+        req.cookies.get("axon_admin_session")?.value
+    );
 
-    const { data, error } = await supabaseAdmin
-      .from("products")
-      .select("*")
-      .order("created_at", { ascending: false });
+    if (hasAdminCookie) {
+      const adminSession = await verifyAdminSession(req).catch(() => null);
+      if (adminSession) {
+        const { data, error } = await supabaseAdmin
+          .from("products")
+          .select("*")
+          .order("created_at", { ascending: false });
 
-    if (error) throw error;
-
-    const unpacked = (data || []).map((row) => {
-      const item = unpackProductRow(row);
-      if (!isAdmin) {
-        return {
-          id: item.id,
-          title: item.title,
-          name: item.name,
-          ...(item.slug !== undefined ? { slug: item.slug } : {}),
-          sku: item.sku,
-          brand: item.brand,
-          category: item.category,
-          price: item.price,
-          discount_price: item.discount_price,
-          discountPrice: item.discountPrice,
-          stock: item.stock,
-          is_available: item.is_available,
-          isAvailable: item.isAvailable,
-          image: item.image,
-          image_url: item.image_url,
-          images: item.images,
-          description: item.description,
-          short_description: item.short_description,
-          warranty: item.warranty,
-          meta_title: item.meta_title,
-          meta_description: item.meta_description,
-          specs: item.specs,
-          color_options: item.color_options,
-          shipping_type: item.shipping_type,
-          ...(item.variants !== undefined ? { variants: item.variants } : {}),
-          ...(item.tags !== undefined ? { tags: item.tags } : {}),
-          ...(item.is_featured !== undefined ? { is_featured: item.is_featured } : {}),
-          ...(item.featured !== undefined ? { featured: item.featured } : {}),
-          ...(item.rating !== undefined ? { rating: item.rating } : {}),
-          ...(item.reviews_count !== undefined ? { reviews_count: item.reviews_count } : {}),
-          ...(item.created_at !== undefined ? { created_at: item.created_at } : {}),
-          ...(item.updated_at !== undefined ? { updated_at: item.updated_at } : {}),
-        };
+        if (error) throw error;
+        const unpackedAdmin = (data || []).map((row) => unpackProductRow(row));
+        return NextResponse.json(
+          { success: true, data: unpackedAdmin, products: unpackedAdmin },
+          { headers: PRIVATE_NOCACHE_HEADERS }
+        );
       }
-      return item;
-    });
+    }
+
+    const bypassEdge =
+      req.nextUrl.searchParams.has("fresh") || req.nextUrl.searchParams.has("t");
+    const publicProducts = await getCachedPublicProducts();
 
     return NextResponse.json(
-      { success: true, data: unpacked, products: unpacked },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { success: true, data: publicProducts },
+      { headers: bypassEdge ? NOCACHE_HEADERS : PUBLIC_CDN_HEADERS }
     );
   } catch (err: any) {
     console.error("[GET /api/products]", err);
     return NextResponse.json(
       { success: false, data: [], products: [], message: "خطا در دریافت لیست محصولات." },
-      { status: 500 }
+      { status: 500, headers: NOCACHE_HEADERS }
     );
   }
 }

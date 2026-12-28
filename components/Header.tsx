@@ -217,7 +217,7 @@ export default function Header() {
       setSearchLoading(true);
       try {
         const [prodRes, blogRes] = await Promise.allSettled([
-          fetch("/api/products?t=" + Date.now(), { cache: "no-store" }),
+          fetch(force ? "/api/products?fresh=1&t=" + Date.now() : "/api/products", { cache: force ? "no-store" : "default" }),
           fetch("/api/blogs?published=true&t=" + Date.now(), {
             cache: "no-store",
           }),

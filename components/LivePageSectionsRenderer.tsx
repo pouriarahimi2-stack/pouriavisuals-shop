@@ -75,7 +75,7 @@ export default function LivePageSectionsRenderer({
             (s.targetRoute === pathname || s.targetRoute === "all")
         );
         if (needsProducts) {
-          fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
+          fetch("/api/products")
             .then((r) => r.json())
             .then((pJson) => {
               const pList = pJson.products || pJson.data || [];

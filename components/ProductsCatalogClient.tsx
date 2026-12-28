@@ -62,10 +62,12 @@ export default function ProductsCatalogClient({
     }
   }, [urlCategoryParam]);
 
-  const loadProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (forceArg?: boolean | Event) => {
     try {
-      const res = await fetch("/api/products?t=" + Date.now(), {
-        cache: "no-store",
+      const isFresh = forceArg === true || (typeof Event !== "undefined" && forceArg instanceof Event);
+      const endpoint = isFresh ? "/api/products?fresh=1&t=" + Date.now() : "/api/products";
+      const res = await fetch(endpoint, {
+        cache: isFresh ? "no-store" : "default",
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
@@ -90,7 +92,7 @@ export default function ProductsCatalogClient({
         "postgres_changes",
         { event: "*", schema: "public", table: "products" },
         () => {
-          loadProducts();
+          loadProducts(true);
         }
       )
       .subscribe();

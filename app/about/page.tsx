@@ -26,7 +26,7 @@ export default function AboutPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/products?t=" + Date.now(), { cache: "no-store" })
+    fetch("/api/products")
       .then((r) => r.json())
       .catch(() => ({}))
       .then((prodJson) => {

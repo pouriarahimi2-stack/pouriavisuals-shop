@@ -1,7 +1,7 @@
 // File Path: lib/siteInfoPersistence.ts
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { DEFAULT_HOMEPAGE_LAYOUT_CONFIG } from "@/services/siteInfoService";
-import { revalidateSiteInfoCache } from "@/lib/revalidateStore";
+import { revalidateSiteInfoCache, revalidateBannersCache } from "@/lib/revalidateStore";
 
 const PUBLIC_SITE_INFO_LAYOUT_KEYS = [
   "theme_builder_config",
@@ -272,6 +272,9 @@ export async function saveMasterSiteInfoRow(
 
     if (shouldInvalidatePublicSiteInfo(existingRow, cleanUpdatedLayout, topLevelFields)) {
       revalidateSiteInfoCache();
+    }
+    if ("banners_meta_map" in cleanUpdatedLayout) {
+      revalidateBannersCache();
     }
 
     return {

@@ -23,6 +23,7 @@ export interface TelegramNotificationsStoredConfig {
   enabled: boolean;
   botTokenEnc?: string;
   notifyOnNewOrder: boolean;
+  notifyOnPaymentVerified?: boolean;
   notifyOnChatStart: boolean;
   notifyOnChatMessage: boolean;
   adminRecipients: Record<string, TelegramAdminRecipientPref>;
@@ -35,6 +36,7 @@ export interface TelegramNotificationsPublicConfig {
   hasBotToken: boolean;
   botTokenMasked: string;
   notifyOnNewOrder: boolean;
+  notifyOnPaymentVerified?: boolean;
   notifyOnChatStart: boolean;
   notifyOnChatMessage: boolean;
   adminRecipients: Record<string, TelegramAdminRecipientPref>;
@@ -82,6 +84,7 @@ const DEFAULT_CONFIG: TelegramNotificationsStoredConfig = {
   enabled: false,
   botTokenEnc: "",
   notifyOnNewOrder: true,
+  notifyOnPaymentVerified: true,
   notifyOnChatStart: true,
   notifyOnChatMessage: true,
   adminRecipients: {},
@@ -193,6 +196,7 @@ function normalizeStoredConfig(raw: any): TelegramNotificationsStoredConfig {
     enabled: Boolean(raw.enabled),
     botTokenEnc: String(raw.botTokenEnc || ""),
     notifyOnNewOrder: raw.notifyOnNewOrder !== false,
+    notifyOnPaymentVerified: raw.notifyOnPaymentVerified !== false,
     notifyOnChatStart: raw.notifyOnChatStart !== false,
     notifyOnChatMessage: raw.notifyOnChatMessage !== false,
     adminRecipients,
@@ -210,6 +214,7 @@ export function toPublicTelegramConfig(
     hasBotToken: Boolean(plainToken),
     botTokenMasked: plainToken ? maskTelegramBotToken(plainToken) : "",
     notifyOnNewOrder: stored.notifyOnNewOrder,
+    notifyOnPaymentVerified: stored.notifyOnPaymentVerified !== false,
     notifyOnChatStart: stored.notifyOnChatStart,
     notifyOnChatMessage: stored.notifyOnChatMessage,
     adminRecipients: stored.adminRecipients,
@@ -409,13 +414,16 @@ export function resolveRecipientChatIdsForEvent(
 async function dispatchTelegramToTargets(
   eventType: "order" | "live_chat",
   htmlMessage: string,
-  subEventFlag?: "new_order" | "chat_start" | "chat_message"
+  subEventFlag?: "new_order" | "payment_verified" | "chat_start" | "chat_message"
 ): Promise<{ sent: number; failed: number }> {
   try {
     const config = await getTelegramNotificationsConfig();
     if (!config.enabled) return { sent: 0, failed: 0 };
 
     if (subEventFlag === "new_order" && !config.notifyOnNewOrder) {
+      return { sent: 0, failed: 0 };
+    }
+    if (subEventFlag === "payment_verified" && config.notifyOnPaymentVerified === false) {
       return { sent: 0, failed: 0 };
     }
     if (subEventFlag === "chat_start" && !config.notifyOnChatStart) {
@@ -561,4 +569,58 @@ export async function notifyLiveChatTelegram(
     lines.join("\n"),
     isStart ? "chat_start" : "chat_message"
   );
+}
+
+export interface PaymentVerifiedTelegramPayload {
+  orderId?: string | number;
+  orderNumber: string;
+  refId: string;
+  cardPan?: string;
+  trackingCode?: string;
+  customerName?: string;
+  customerPhone?: string;
+  verifiedAmount: number;
+  items?: Array<{ title?: string; name?: string; quantity?: number }>;
+  storeDomain?: string;
+}
+
+export async function notifyPaymentVerifiedTelegram(
+  payload: PaymentVerifiedTelegramPayload
+): Promise<{ sent: number; failed: number }> {
+  const rawDomain = String(payload.storeDomain || "axoncore.ir")
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "");
+  const adminOrdersUrl = "https://" + rawDomain + "/admin/orders";
+
+  const itemsList = Array.isArray(payload.items) ? payload.items : [];
+  const itemsLines = itemsList.slice(0, 12).map((it) => {
+    const title = String(it?.title || it?.name || "کالا");
+    const qty = Math.max(1, Number(it?.quantity || 1));
+    return "  • " + escapeTelegramHtml(title) + " × <b>" + qty + "</b>";
+  });
+  if (itemsList.length > 12) {
+    itemsLines.push("  • و " + (itemsList.length - 12) + " قلم دیگر...");
+  }
+
+  const lines = [
+    "✅💳 <b>پرداخت بانکی سفارش تایید شد!</b>",
+    "━━━━━━━━━━━━━━━━━━",
+    "🔖 <b>شماره سفارش:</b> <code>" + escapeTelegramHtml(payload.orderNumber) + "</code>",
+    "🏦 <b>کد پیگیری بانکی (RefID):</b> <code>" + escapeTelegramHtml(payload.refId) + "</code>",
+    payload.trackingCode
+      ? "📦 <b>کد رهگیری سفارش:</b> <code>" + escapeTelegramHtml(payload.trackingCode) + "</code>"
+      : "",
+    payload.cardPan
+      ? "💳 <b>شماره کارت:</b> <code>" + escapeTelegramHtml(payload.cardPan) + "</code>"
+      : "",
+    "👤 <b>مشتری:</b> " + escapeTelegramHtml(payload.customerName || "مشتری"),
+    "📞 <b>تماس:</b> <code>" + escapeTelegramHtml(payload.customerPhone || "-") + "</code>",
+    "💰 <b>مبلغ واریزی:</b> <b>" + Number(payload.verifiedAmount || 0).toLocaleString("fa-IR") + " تومان</b>",
+    itemsLines.length > 0 ? "🛍️ <b>اقلام (" + itemsList.length + "):</b>" : "",
+    ...itemsLines,
+    "🕒 <b>زمان تایید:</b> " + formatIranTime(),
+    "🔗 <a href=\"" + adminOrdersUrl + "\">مشاهده و آماده‌سازی در پنل سفارشات</a>",
+  ].filter(Boolean);
+
+  return dispatchTelegramToTargets("order", lines.join("\n"), "payment_verified");
 }

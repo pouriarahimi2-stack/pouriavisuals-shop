@@ -241,6 +241,7 @@ export async function POST(req: NextRequest) {
       enabled: Boolean(body.enabled),
       botTokenEnc: nextBotTokenEnc,
       notifyOnNewOrder: body.notifyOnNewOrder !== false,
+      notifyOnPaymentVerified: body.notifyOnPaymentVerified !== false,
       notifyOnChatStart: body.notifyOnChatStart !== false,
       notifyOnChatMessage: body.notifyOnChatMessage !== false,
       adminRecipients,

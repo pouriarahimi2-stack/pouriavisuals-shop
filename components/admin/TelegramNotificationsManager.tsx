@@ -62,6 +62,7 @@ export default function TelegramNotificationsManager({
   const [botTokenMasked, setBotTokenMasked] = useState("");
   const [botTokenInput, setBotTokenInput] = useState("");
   const [notifyOnNewOrder, setNotifyOnNewOrder] = useState(true);
+  const [notifyOnPaymentVerified, setNotifyOnPaymentVerified] = useState(true);
   const [notifyOnChatStart, setNotifyOnChatStart] = useState(true);
   const [notifyOnChatMessage, setNotifyOnChatMessage] = useState(true);
 
@@ -99,6 +100,7 @@ export default function TelegramNotificationsManager({
           setHasBotToken(Boolean(cfg.hasBotToken));
           setBotTokenMasked(String(cfg.botTokenMasked || ""));
           setNotifyOnNewOrder(cfg.notifyOnNewOrder !== false);
+          setNotifyOnPaymentVerified(cfg.notifyOnPaymentVerified !== false);
           setNotifyOnChatStart(cfg.notifyOnChatStart !== false);
           setNotifyOnChatMessage(cfg.notifyOnChatMessage !== false);
           setAdminRecipients(cfg.adminRecipients || {});
@@ -265,6 +267,7 @@ export default function TelegramNotificationsManager({
           botToken: clearBotToken ? "" : botTokenInput.trim(),
           clearBotToken,
           notifyOnNewOrder,
+          notifyOnPaymentVerified,
           notifyOnChatStart,
           notifyOnChatMessage,
           adminRecipients,
@@ -476,6 +479,15 @@ export default function TelegramNotificationsManager({
                   className="w-4 h-4 accent-emerald-500 cursor-pointer"
                 />
                 <span>🛒 ثبت سفارش جدید محصول (شماره سفارش، مشتری، اقلام و مبلغ)</span>
+              </label>
+              <label className="flex items-center gap-2.5 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notifyOnPaymentVerified}
+                  onChange={(e) => setNotifyOnPaymentVerified(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-500 cursor-pointer"
+                />
+                <span>✅💳 تایید نهایی پرداخت بانکی (شماره مرجع بانکی RefID، شماره کارت و مبلغ واریزی)</span>
               </label>
               <label className="flex items-center gap-2.5 text-xs font-bold cursor-pointer">
                 <input

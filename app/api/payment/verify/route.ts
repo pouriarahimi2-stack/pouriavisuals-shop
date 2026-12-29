@@ -1,5 +1,6 @@
 // File Path: app/api/payment/verify/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { notifyPaymentVerifiedTelegram } from "@/lib/telegramNotifier";
 import { supabaseAdmin } from "@/lib/supabaseServer";
 import { postViaNetafrazRelay } from "@/lib/netafrazRelay";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
@@ -332,6 +333,21 @@ async function handleVerify(params: {
       ).catch(() => {});
     }
   } catch {}
+
+  after(() => {
+    void notifyPaymentVerifiedTelegram({
+      orderId: orderRow?.id || orderId,
+      orderNumber: String(orderRow?.order_number || orderRow?.id || orderId || "-"),
+      refId: String(refId),
+      cardPan: cardPan || undefined,
+      trackingCode,
+      customerName: String(orderRow?.customer_name || orderRow?.full_name || "مشتری"),
+      customerPhone: String(orderRow?.phone || orderRow?.customer_phone || "-"),
+      verifiedAmount,
+      items: Array.isArray(orderRow?.items) ? orderRow.items : [],
+      storeDomain: process.env.NEXT_PUBLIC_SITE_URL || "axoncore.ir",
+    }).catch(() => {});
+  });
 
   return NextResponse.json({
     success: true,

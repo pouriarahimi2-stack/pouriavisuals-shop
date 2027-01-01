@@ -1,7 +1,7 @@
 // File Path: components/admin/AdminModularPages.tsx
 "use client";
 import React, { useState, useEffect, useCallback } from "react";
-import { fetchThemeBuilderResponseCached } from "@/lib/clientFetchCache";
+import { fetchThemeBuilderResponseCached, invalidateThemeBuilderCache } from "@/lib/clientFetchCache";
 import { adminConfirm } from "@/lib/adminDialog";
 import { Puck, Data } from "@measured/puck";
 import "../../styles/puck-local.css";
@@ -13,12 +13,28 @@ import Link from "next/link";
 const STORAGE_PREFIX = "axon_puck_page_data_v2026_";
 const GLOBAL_NAV_KEY = "axon_global_header_footer_v2026";
 
-const CORE_DEFAULT_PAGES = [
-  { id: "core_home", slug: "home", title: "صفحه اصلی فروشگاه" },
-  { id: "core_products", slug: "products", title: "کاتالوگ محصولات" },
-  { id: "core_campaign", slug: "special-offer", title: "🎯 لندینگ‌پیج جشنواره فروش" },
-  { id: "core_about", slug: "about", title: "درباره آکسون کور" },
-  { id: "core_contact", slug: "contact", title: "تماس و پشتیبانی" },
+interface ManagedPageItem {
+  id: string;
+  slug: string;
+  title: string;
+  meta_title?: string;
+  meta_description?: string;
+  is_published?: boolean;
+  override_default?: boolean;
+  isCore?: boolean;
+}
+
+const CORE_DEFAULT_PAGES: ManagedPageItem[] = [
+  { id: "core_home", slug: "home", title: "🏠 صفحه اصلی فروشگاه", isCore: true },
+  { id: "core_products", slug: "products", title: "🛍️ کاتالوگ محصولات", isCore: true },
+  { id: "core_about", slug: "about", title: "ℹ️ درباره آکسون کور", isCore: true },
+  { id: "core_contact", slug: "contact", title: "📞 تماس و پشتیبانی", isCore: true },
+  { id: "core_privacy", slug: "privacy", title: "🔒 سیاست حریم خصوصی", isCore: true },
+  { id: "core_terms", slug: "terms", title: "⚖️ قوانین و مقررات", isCore: true },
+  { id: "core_refund", slug: "refund-policy", title: "💳 سیاست بازگشت کالا", isCore: true },
+  { id: "core_cookie", slug: "cookie-policy", title: "🍪 سیاست کوکی‌ها", isCore: true },
+  { id: "core_blog", slug: "blog", title: "📚 مجله و وبلاگ", isCore: true },
+  { id: "core_news", slug: "news", title: "📡 اخبار فناوری", isCore: true },
 ];
 
 const CORE_SLUGS_SET = new Set(CORE_DEFAULT_PAGES.map((p) => p.slug));
@@ -67,7 +83,88 @@ const DEFAULT_GLOBAL_FOOTER = {
   },
 };
 
-function getPageSpecificBody(slug: string, title?: string): any[] {
+function sanitizeClientSlug(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9\u0600-\u06FF-_]/g, "")
+    .replace(/^-+|-+$/g, "");
+}
+
+function getPageSpecificBody(
+  slug: string,
+  title?: string,
+  starterTemplate: "blank" | "landing" | "story" = "blank"
+): any[] {
+  const uid = String(Date.now());
+  if (starterTemplate === "landing") {
+    return [
+      {
+        type: "NativeHero3D",
+        props: {
+          id: "hero-" + slug + "-" + uid,
+          topBadge: "🔥 پیشنهاد اختصاصی آکسون کور",
+          badgeColor: "#38bdf8",
+          title: title || "صفحه فرود اختصاصی",
+          titleSize: 40,
+          subtitle: "متن معرفی کمپین، مزایای خرید و ضمانت اصالت کالا را اینجا ویرایش کنید.",
+          bgColor: "transparent",
+        },
+      },
+      {
+        type: "NativeProductCatalog",
+        props: {
+          id: "catalog-" + slug + "-" + uid,
+          heading: "محصولات مرتبط با این صفحه",
+          subtitle: "ارسال سریع با گارانتی اصالت کالا",
+          limit: 8,
+        },
+      },
+    ];
+  }
+  if (starterTemplate === "story" || slug === "about") {
+    return [
+      {
+        type: "NativeHero3D",
+        props: {
+          id: "hero-about-" + uid,
+          topBadge: "🏛️ داستان برند آکسون کور",
+          badgeColor: "#38bdf8",
+          title: title || "درباره فروشگاه تخصصی آکسون کور",
+          titleSize: 38,
+          subtitle:
+            "عرضه مستقیم جدیدترین تجهیزات تکنولوژی، گجت‌های هوشمند و کالای دیجیتال با تضمین اصالت و پشتیبانی واقعی.",
+          bgColor: "transparent",
+        },
+      },
+      {
+        type: "RichTextBlock",
+        props: {
+          id: "story-body-" + uid,
+          title: "تعهد ما به اصالت و شفافیت",
+          content:
+            "تمامی محصولات پیش از ارسال از نظر سلامت فیزیکی و اصالت بررسی می‌شوند و همراه با پشتیبانی مستقیم آنلاین و ارسال سریع سراسری به دست شما می‌رسند.",
+          bgColor: "transparent",
+        },
+      },
+    ];
+  }
+  if (slug === "contact") {
+    return [
+      {
+        type: "RichTextBlock",
+        props: {
+          id: "contact-main-" + uid,
+          title: title || "ارتباط مستقیم با پشتیبانی آکسون کور",
+          content:
+            "برای پیگیری سفارش، مشاوره تخصصی خرید یا همکاری تجاری می‌توانید همه روزه از طریق گفتگوی زنده سایت یا شماره‌های پشتیبانی با ما در ارتباط باشید.",
+          bgColor: "transparent",
+        },
+      },
+    ];
+  }
   if (slug === "products") {
     return [
       {
@@ -119,10 +216,10 @@ function getPageSpecificBody(slug: string, title?: string): any[] {
     {
       type: "RichTextBlock",
       props: {
-        id: "custom-page-" + slug,
+        id: "custom-page-" + slug + "-" + uid,
         title: title || "صفحه اختصاصی",
         content:
-          "محتوای اختصاصی این صفحه را از سایدبار تنظیم کنید یا بلوک‌های دلخواه را به آن اضافه نمایید.",
+          "محتوای اختصاصی این صفحه را از پنل سمت راست ویرایش کنید یا بلوک‌های جدید (هیرو سه‌بعدی، کاتالوگ محصولات، متن غنی و...) را از ستون کناری به صفحه بکشید.",
         bgColor: "transparent",
       },
     },
@@ -130,30 +227,45 @@ function getPageSpecificBody(slug: string, title?: string): any[] {
 }
 
 export default function AdminModularPages() {
-  const [pages, setPages] = useState<Array<{ id: string; slug: string; title: string }>>(
-    CORE_DEFAULT_PAGES
-  );
+  const [pages, setPages] = useState<ManagedPageItem[]>(CORE_DEFAULT_PAGES);
   const [products, setProducts] = useState<Array<{ id: string; title: string; price: number }>>([]);
   const [currentSlug, setCurrentSlug] = useState<string>("home");
   const [pageData, setPageData] = useState<Data | null>(null);
   const [renderKey, setRenderKey] = useState<string>("init");
   const [loading, setLoading] = useState(true);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [addingMenu, setAddingMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [viewportMode, setViewportMode] = useState<"desktop" | "mobile" | "tablet">("desktop");
 
+  // تنظیمات سئو، انتشار و جایگزینی صفحه فعال
+  const [editPageTitle, setEditPageTitle] = useState<string>("صفحه اصلی فروشگاه");
+  const [editMetaTitle, setEditMetaTitle] = useState<string>("");
+  const [editMetaDesc, setEditMetaDesc] = useState<string>("");
+  const [editIsPublished, setEditIsPublished] = useState<boolean>(true);
+  const [editOverrideDefault, setEditOverrideDefault] = useState<boolean>(false);
+
+  // مودال صفحه جدید
   const [showNewPageModal, setShowNewPageModal] = useState(false);
   const [newPageTitle, setNewPageTitle] = useState("");
   const [newPageSlug, setNewPageSlug] = useState("");
+  const [newPageMetaTitle, setNewPageMetaTitle] = useState("");
+  const [newPageMetaDesc, setNewPageMetaDesc] = useState("");
+  const [newPageTemplate, setNewPageTemplate] = useState<"blank" | "landing" | "story">("landing");
+  const [newPageAddToMenu, setNewPageAddToMenu] = useState(false);
 
   // مودال ساخت ۱-کلیکی لندینگ‌پیج تبلیغاتی متصل به محصول
   const [showCampaignModal, setShowCampaignModal] = useState(false);
   const [campaignTitle, setCampaignTitle] = useState("جشنواره فروش ویژه با ارسال رایگان");
-  const [campaignSlug, setCampaignSlug] = useState(
-    "offer-" + Math.floor(100 + Math.random() * 900)
-  );
+  const [campaignSlug, setCampaignSlug] = useState("offer-vip");
   const [campaignBadge, setCampaignBadge] = useState("🔥 تخفیف محدود ویژه کمپین تبلیغاتی");
   const [campaignProductId, setCampaignProductId] = useState("");
   const [campaignCouponCode, setCampaignCouponCode] = useState("VIP15");
+
+  const showNotice = (msg: string, ms = 4200) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), ms);
+  };
 
   const getGlobalHeaderFooter = async () => {
     let headerBlock = JSON.parse(JSON.stringify(DEFAULT_GLOBAL_HEADER));
@@ -170,7 +282,6 @@ export default function AdminModularPages() {
       } catch {}
     }
 
-    // همگام‌سازی زنده با تنظیمات واقعی هدر، فوتر و منوها از دیتابیس
     try {
       const tbRes = await fetchThemeBuilderResponseCached();
       if (tbRes.ok) {
@@ -232,15 +343,21 @@ export default function AdminModularPages() {
       ]);
       if (res && res.ok) {
         const json = await res.json();
-        const map = new Map<string, { id: string; slug: string; title: string }>();
-        CORE_DEFAULT_PAGES.forEach((cp) => map.set(cp.slug, cp));
+        const map = new Map<string, ManagedPageItem>();
+        CORE_DEFAULT_PAGES.forEach((cp) => map.set(cp.slug, { ...cp }));
         if (json.success && Array.isArray(json.pages)) {
           json.pages.forEach((dbP: any) => {
             if (dbP?.slug) {
+              const coreDef = CORE_DEFAULT_PAGES.find((c) => c.slug === dbP.slug);
               map.set(dbP.slug, {
-                id: String(dbP.id),
+                id: String(dbP.id || coreDef?.id || "mod_" + dbP.slug),
                 slug: dbP.slug,
-                title: dbP.title || dbP.slug,
+                title: dbP.title || coreDef?.title || dbP.slug,
+                meta_title: dbP.meta_title || "",
+                meta_description: dbP.meta_description || "",
+                is_published: dbP.is_published !== false,
+                override_default: Boolean(dbP.override_default),
+                isCore: Boolean(coreDef),
               });
             }
           });
@@ -270,26 +387,41 @@ export default function AdminModularPages() {
     const { header: currentGlobalHeader, footer: currentGlobalFooter } =
       await getGlobalHeaderFooter();
     let targetData: Data | null = null;
+    const coreDef = CORE_DEFAULT_PAGES.find((c) => c.slug === slug);
+    let resolvedTitle = customTitle || coreDef?.title || slug;
+    let resolvedMetaTitle = "";
+    let resolvedMetaDesc = "";
+    let resolvedPublished = true;
+    let resolvedOverride = false;
 
     try {
       const res = await fetch("/api/pages?slug=" + encodeURIComponent(slug) + "&t=" + Date.now(), {
         cache: "no-store",
       });
       const json = await res.json();
-      if (
-        json.success &&
-        json.page &&
-        json.page.puck_data &&
-        Array.isArray(json.page.puck_data.content)
-      ) {
-        targetData = json.page.puck_data;
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(STORAGE_PREFIX + slug, JSON.stringify(targetData));
-          } catch {}
+      if (json.success && json.page) {
+        resolvedTitle = json.page.title || resolvedTitle;
+        resolvedMetaTitle = json.page.meta_title || "";
+        resolvedMetaDesc = json.page.meta_description || "";
+        resolvedPublished = json.page.is_published !== false;
+        resolvedOverride = Boolean(json.page.override_default);
+        const pd = json.page.puck_data || json.page.blocks;
+        if (pd && Array.isArray(pd.content)) {
+          targetData = pd;
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem(STORAGE_PREFIX + slug, JSON.stringify(targetData));
+            } catch {}
+          }
         }
       }
     } catch {}
+
+    setEditPageTitle(resolvedTitle);
+    setEditMetaTitle(resolvedMetaTitle);
+    setEditMetaDesc(resolvedMetaDesc);
+    setEditIsPublished(resolvedPublished);
+    setEditOverrideDefault(resolvedOverride);
 
     if (!targetData && typeof window !== "undefined") {
       try {
@@ -308,17 +440,19 @@ export default function AdminModularPages() {
           (b: any) =>
             b.type !== "HeaderCapsuleBar" &&
             b.type !== "GlobalFooterBlock" &&
+            b.type !== "GlobalHeaderMount" &&
+            b.type !== "GlobalFooterMount" &&
             b.type !== "FeaturesGridBlock"
         )
       : [];
 
     if (bodyBlocks.length === 0) {
-      bodyBlocks = getPageSpecificBody(slug, customTitle);
+      bodyBlocks = getPageSpecificBody(slug, resolvedTitle);
     }
 
     const mergedData: Data = {
       content: [currentGlobalHeader, ...bodyBlocks, currentGlobalFooter],
-      root: { props: { title: customTitle || slug } },
+      root: { props: { title: resolvedTitle } },
     };
 
     setPageData(mergedData);
@@ -340,11 +474,76 @@ export default function AdminModularPages() {
     };
   }, [fetchPagesAndProducts, loadPage]);
 
-  const handleSave = async (data: Data) => {
+  const addRouteToHeaderMenu = async (title: string, url: string) => {
+    const tbRes = await fetch("/api/theme-builder?t=" + Date.now(), { cache: "no-store" });
+    const tbJson = await tbRes.json().catch(() => ({}));
+    const prevConfig = tbJson?.config || {};
+    const prevNav = Array.isArray(prevConfig.navigation_menu) ? [...prevConfig.navigation_menu] : [];
+    const exists = prevNav.some((m: any) => String(m?.url || "").trim() === url);
+    if (exists) {
+      return { alreadyExists: true, ok: true };
+    }
+    const nextNav = [
+      ...prevNav,
+      {
+        id: "nav_" + Date.now(),
+        title: title.replace(/^[^\w\u0600-\u06FF]+/, "").trim() || url,
+        url,
+        is_active: true,
+        order: prevNav.length + 1,
+      },
+    ];
+    invalidateThemeBuilderCache();
+    const saveRes = await fetch("/api/theme-builder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        config: {
+          ...prevConfig,
+          navigation_menu: nextNav,
+        },
+      }),
+    });
+    if (saveRes.ok && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("menus_updated"));
+      window.dispatchEvent(new CustomEvent("theme_builder_updated"));
+    }
+    return { alreadyExists: false, ok: saveRes.ok };
+  };
+
+  const handleAddCurrentPageToMenu = async () => {
     soundEngine.playClick();
-    setToast("در حال انتشار سراسری تغییرات در دیتابیس...");
-    const cleanContent = (data.content || []).filter((b: any) => b.type !== "FeaturesGridBlock");
-    const sanitizedData = { ...data, content: cleanContent };
+    setAddingMenu(true);
+    try {
+      const url = currentSlug === "home" ? "/" : "/" + currentSlug;
+      const res = await addRouteToHeaderMenu(editPageTitle || currentSlug, url);
+      if (res.alreadyExists) {
+        showNotice("ℹ️ لینک «" + url + "» از قبل در منوی هدر سایت وجود دارد.");
+      } else if (res.ok) {
+        soundEngine.playSuccess();
+        showNotice("✓ لینک «" + url + "» با موفقیت به منوی هدر سایت اضافه شد.");
+      } else {
+        showNotice("خطا در افزودن لینک به منوی هدر.");
+      }
+    } catch {
+      showNotice("خطا در ارتباط با سرور.");
+    } finally {
+      setAddingMenu(false);
+    }
+  };
+
+  const persistPageToApi = async (
+    dataToSave: Data,
+    opts?: { forceOverride?: boolean; overrideExplicit?: boolean }
+  ) => {
+    const cleanContent = (dataToSave.content || []).filter(
+      (b: any) => b.type !== "FeaturesGridBlock"
+    );
+    const sanitizedData: Data = {
+      ...dataToSave,
+      content: cleanContent,
+      root: { props: { title: editPageTitle || currentSlug } },
+    };
 
     const newHeaderBlock =
       sanitizedData.content.find((b: any) => b.type === "HeaderCapsuleBar") ||
@@ -365,36 +564,113 @@ export default function AdminModularPages() {
 
     setPageData(sanitizedData);
 
+    const isCore = CORE_SLUGS_SET.has(currentSlug);
+    const nextOverride = isCore
+      ? opts?.overrideExplicit !== undefined
+        ? opts.overrideExplicit
+        : opts?.forceOverride
+        ? true
+        : editOverrideDefault
+      : false;
+
+    if (isCore && nextOverride !== editOverrideDefault) {
+      setEditOverrideDefault(nextOverride);
+    }
+
+    const currentPageObj = pages.find((p) => p.slug === currentSlug);
+    const res = await fetch("/api/pages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: currentPageObj?.id,
+        slug: currentSlug,
+        title: editPageTitle.trim() || currentPageObj?.title || currentSlug,
+        meta_title: editMetaTitle.trim(),
+        meta_description: editMetaDesc.trim(),
+        puck_data: sanitizedData,
+        is_published: editIsPublished,
+        override_default: nextOverride,
+      }),
+    });
+
+    if (res.ok) {
+      soundEngine.playSuccess();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("axon_pages_studio_updated"));
+      }
+      fetchPagesAndProducts();
+      return { ok: true, nextOverride };
+    }
+    return { ok: false, nextOverride };
+  };
+
+  const handleSave = async (data: Data) => {
+    soundEngine.playClick();
+    setToast("در حال انتشار سراسری تغییرات در دیتابیس...");
     try {
-      const currentPageObj = pages.find((p) => p.slug === currentSlug);
-      const pageTitle = currentPageObj?.title || currentSlug;
-      const res = await fetch("/api/pages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: currentPageObj?.id,
-          slug: currentSlug,
-          title: pageTitle,
-          puck_data: sanitizedData,
-          is_published: true,
-        }),
-      });
-      if (res.ok) {
-        soundEngine.playSuccess();
-        setToast(
+      const { ok, nextOverride } = await persistPageToApi(data, { forceOverride: true });
+      if (ok) {
+        const isCore = CORE_SLUGS_SET.has(currentSlug);
+        showNotice(
           "✓ صفحه «/" +
             (currentSlug === "home" ? "" : currentSlug) +
-            "» با موفقیت در دیتابیس ذخیره و منتشر شد."
+            "» با موفقیت ذخیره و منتشر شد" +
+            (isCore && nextOverride ? " (حالت جایگزینی زنده فعال است)." : ".")
         );
-        fetchPagesAndProducts();
       } else {
-        setToast("خطا در ذخیره‌سازی صفحه.");
+        showNotice("خطا در ذخیره‌سازی صفحه.");
       }
     } catch {
-      setToast("خطا در ارتباط با سرور.");
-    } finally {
-      setTimeout(() => setToast(null), 3500);
+      showNotice("خطا در ارتباط با سرور.");
     }
+  };
+
+  const handleSaveMetaOnly = async () => {
+    if (!pageData) return;
+    soundEngine.playClick();
+    setSavingMeta(true);
+    try {
+      const { ok } = await persistPageToApi(pageData, {
+        overrideExplicit: editOverrideDefault,
+      });
+      if (ok) {
+        showNotice("✓ تنظیمات سئو، وضعیت انتشار و حالت نمایش صفحه ذخیره شد.");
+      } else {
+        showNotice("خطا در ذخیره تنظیمات صفحه.");
+      }
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
+  const handleResetCorePageOverride = async () => {
+    if (!CORE_SLUGS_SET.has(currentSlug)) return;
+    if (
+      !(await adminConfirm(
+        `آیا مایلید صفحه «/${currentSlug === "home" ? "" : currentSlug}» به قالب پیش‌فرض و استاندارد سایت بازگردد؟`
+      ))
+    ) {
+      return;
+    }
+    soundEngine.playClick();
+    try {
+      const res = await fetch(`/api/pages?slug=${encodeURIComponent(currentSlug)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.removeItem(STORAGE_PREFIX + currentSlug);
+          } catch {}
+          window.dispatchEvent(new CustomEvent("axon_pages_studio_updated"));
+        }
+        setEditOverrideDefault(false);
+        soundEngine.playSuccess();
+        showNotice("✓ صفحه با موفقیت به قالب پیش‌فرض سایت بازگردانی شد.");
+        await fetchPagesAndProducts();
+        await loadPage(currentSlug);
+      }
+    } catch {}
   };
 
   const handleDeleteCurrentPage = async () => {
@@ -402,7 +678,7 @@ export default function AdminModularPages() {
     const currentPageObj = pages.find((p) => p.slug === currentSlug);
     if (
       !(await adminConfirm(
-        `آیا از حذف صفحه سفارشی «${currentPageObj?.title || currentSlug}» اطمینان دارید؟`
+        `آیا از حذف دائمی صفحه سفارشی «${currentPageObj?.title || currentSlug}» اطمینان دارید؟`
       ))
     ) {
       return;
@@ -421,9 +697,10 @@ export default function AdminModularPages() {
           try {
             localStorage.removeItem(STORAGE_PREFIX + currentSlug);
           } catch {}
+          window.dispatchEvent(new CustomEvent("axon_pages_studio_updated"));
         }
         soundEngine.playSuccess();
-        setToast("✓ صفحه سفارشی با موفقیت حذف شد.");
+        showNotice("✓ صفحه سفارشی با موفقیت حذف شد.");
         setPages((prev) => prev.filter((p) => p.slug !== currentSlug));
         loadPage("home");
       }
@@ -432,32 +709,76 @@ export default function AdminModularPages() {
 
   const handleCreateNewPage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPageTitle.trim() || !newPageSlug.trim()) return;
-    soundEngine.playSuccess();
-    const cleanSlug = newPageSlug
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
     const title = newPageTitle.trim();
-    setPages((prev) => [
-      ...prev.filter((p) => p.slug !== cleanSlug),
-      { id: "page_" + Date.now(), slug: cleanSlug, title },
-    ]);
-    setShowNewPageModal(false);
-    setNewPageTitle("");
-    setNewPageSlug("");
-    await loadPage(cleanSlug, title);
+    const cleanSlug = sanitizeClientSlug(newPageSlug || title);
+    if (!title || !cleanSlug) {
+      showNotice("لطفاً عنوان و نامک معتبر وارد کنید.");
+      return;
+    }
+
+    soundEngine.playClick();
+    const { header: currentGlobalHeader, footer: currentGlobalFooter } =
+      await getGlobalHeaderFooter();
+    const bodyBlocks = getPageSpecificBody(cleanSlug, title, newPageTemplate);
+    const initialData: Data = {
+      content: [currentGlobalHeader, ...bodyBlocks, currentGlobalFooter],
+      root: { props: { title } },
+    };
+
+    try {
+      const res = await fetch("/api/pages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: cleanSlug,
+          title,
+          meta_title: newPageMetaTitle.trim() || title,
+          meta_description: newPageMetaDesc.trim(),
+          puck_data: initialData,
+          is_published: true,
+          override_default: CORE_SLUGS_SET.has(cleanSlug),
+        }),
+      });
+      if (!res.ok) {
+        showNotice("خطا در ایجاد صفحه جدید.");
+        return;
+      }
+
+      if (newPageAddToMenu) {
+        await addRouteToHeaderMenu(title, "/" + cleanSlug).catch(() => {});
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(STORAGE_PREFIX + cleanSlug, JSON.stringify(initialData));
+        } catch {}
+        window.dispatchEvent(new CustomEvent("axon_pages_studio_updated"));
+      }
+
+      setShowNewPageModal(false);
+      setNewPageTitle("");
+      setNewPageSlug("");
+      setNewPageMetaTitle("");
+      setNewPageMetaDesc("");
+      setNewPageAddToMenu(false);
+      soundEngine.playSuccess();
+      await fetchPagesAndProducts();
+      await loadPage(cleanSlug, title);
+      showNotice(
+        "✓ صفحه جدید «/" +
+          cleanSlug +
+          "» ساخته و فوراً منتشر شد!" +
+          (newPageAddToMenu ? " (به منوی هدر هم اضافه گردید)" : "")
+      );
+    } catch {
+      showNotice("خطا در ارتباط با سرور.");
+    }
   };
 
   const handleGenerateCampaignLandingPage = async (e: React.FormEvent) => {
     e.preventDefault();
     soundEngine.playClick();
-    const cleanSlug = campaignSlug
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
+    const cleanSlug = sanitizeClientSlug(campaignSlug || "offer-vip");
 
     const selProd = products.find((p) => p.id === campaignProductId) || products[0];
     const prodName = selProd ? selProd.title : "محصول ویژه آکسون کور";
@@ -522,6 +843,8 @@ export default function AdminModularPages() {
         body: JSON.stringify({
           slug: cleanSlug,
           title: campaignTitle,
+          meta_title: campaignTitle + " | " + prodName,
+          meta_description: "جشنواره فروش ویژه " + prodName + " با کد تخفیف " + campaignCouponCode,
           puck_data: campaignData,
           is_published: true,
         }),
@@ -530,25 +853,20 @@ export default function AdminModularPages() {
         try {
           localStorage.setItem(STORAGE_PREFIX + cleanSlug, JSON.stringify(campaignData));
         } catch {}
+        window.dispatchEvent(new CustomEvent("axon_pages_studio_updated"));
       }
-      setPages((prev) => [
-        ...prev.filter((x) => x.slug !== cleanSlug),
-        { id: "camp_" + Date.now(), slug: cleanSlug, title: "🎯 " + campaignTitle },
-      ]);
-      setCurrentSlug(cleanSlug);
-      setPageData(campaignData);
-      setRenderKey(cleanSlug + "_" + Date.now());
       setShowCampaignModal(false);
+      await fetchPagesAndProducts();
+      await loadPage(cleanSlug, campaignTitle);
       soundEngine.playSuccess();
-      setToast(
-        "🎉 لندینگ‌پیج تبلیغاتی شما در آدرس «/" +
-          cleanSlug +
-          "» ساخته و منتشر شد! هم‌اکنون می‌توانید آن را ویرایش یا لینک آن را در تبلیغات قرار دهید."
+      showNotice(
+        "🎉 لندینگ‌پیج تبلیغاتی شما در آدرس «/" + cleanSlug + "» ساخته و منتشر شد!",
+        5000
       );
-      setTimeout(() => setToast(null), 5000);
     } catch {}
   };
 
+  const isCoreCurrent = CORE_SLUGS_SET.has(currentSlug);
   const targetLiveUrl = currentSlug === "home" ? "/" : "/" + currentSlug;
 
   return (
@@ -556,6 +874,7 @@ export default function AdminModularPages() {
       className="w-full flex flex-col font-sans select-text min-h-screen space-y-4 text-[var(--text-primary)]"
       dir="rtl"
     >
+      {/* نوار ابزار اصلی مدیریت صفحات */}
       <div className="p-4 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-xl flex flex-wrap items-center justify-between gap-2 md:gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="w-10 h-10 rounded-2xl bg-sky-500 text-white flex items-center justify-center text-sm md:text-xl shadow-md font-bold">
@@ -570,7 +889,8 @@ export default function AdminModularPages() {
             >
               {pages.map((p) => (
                 <option key={p.id || p.slug} value={p.slug}>
-                  📄 {p.title} (/{p.slug === "home" ? "" : p.slug})
+                  {p.title} (/{p.slug === "home" ? "" : p.slug})
+                  {p.isCore ? (p.override_default ? " [سفارشی فعال]" : " [پیش‌فرض]") : " [صفحه جدید]"}
                 </option>
               ))}
             </select>
@@ -579,12 +899,13 @@ export default function AdminModularPages() {
             type="button"
             onClick={() => {
               soundEngine.playClick();
+              setCampaignSlug("offer-" + Math.floor(100 + Math.random() * 900));
               setShowCampaignModal(true);
             }}
             className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white text-xs font-black shadow-lg cursor-pointer transition flex items-center gap-1.5"
           >
             <span>🎯</span>
-            <span>ساخت ۱-کلیکی لندینگ‌پیج تبلیغاتی محصول</span>
+            <span>لندینگ‌پیج تبلیغاتی ۱-کلیکی</span>
           </button>
           <button
             type="button"
@@ -595,10 +916,30 @@ export default function AdminModularPages() {
             className="px-3.5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-black shadow-md cursor-pointer transition flex items-center gap-1"
           >
             <span>➕</span>
-            <span>صفحه جدید</span>
+            <span>ساخت صفحه جدید</span>
           </button>
 
-          {!CORE_SLUGS_SET.has(currentSlug) && (
+          <button
+            type="button"
+            disabled={addingMenu}
+            onClick={handleAddCurrentPageToMenu}
+            className="px-3.5 py-2.5 rounded-xl bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500 hover:text-white text-xs font-black cursor-pointer transition disabled:opacity-50"
+          >
+            {addingMenu ? "..." : "🧭 افزودن به منوی هدر"}
+          </button>
+
+          {isCoreCurrent && editOverrideDefault && (
+            <button
+              type="button"
+              onClick={handleResetCorePageOverride}
+              className="px-3 py-2.5 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500 hover:text-slate-950 text-xs font-black cursor-pointer transition"
+              title="حذف تغییرات صفحه‌ساز و بازگشت به قالب استاندارد سایت"
+            >
+              ↩️ بازگردانی به قالب پیش‌فرض
+            </button>
+          )}
+
+          {!isCoreCurrent && (
             <button
               type="button"
               onClick={handleDeleteCurrentPage}
@@ -657,6 +998,84 @@ export default function AdminModularPages() {
             <span>مشاهده زنده صفحه ({targetLiveUrl})</span>
             <span>🔗</span>
           </Link>
+        </div>
+      </div>
+
+      {/* پنل تنظیمات سئو، انتشار و کنترل جایگزینی صفحه فعلی */}
+      <div className="p-4 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] shadow-lg space-y-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+              عنوان صفحه:
+            </label>
+            <input
+              type="text"
+              value={editPageTitle}
+              onChange={(e) => setEditPageTitle(e.target.value)}
+              className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
+            />
+          </div>
+          <div>
+            <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+              عنوان سئو (Meta Title):
+            </label>
+            <input
+              type="text"
+              value={editMetaTitle}
+              onChange={(e) => setEditMetaTitle(e.target.value)}
+              placeholder="در صورت خالی بودن از عنوان صفحه استفاده می‌شود"
+              className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
+            />
+          </div>
+          <div>
+            <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+              توضیحات سئو (Meta Description):
+            </label>
+            <input
+              type="text"
+              value={editMetaDesc}
+              onChange={(e) => setEditMetaDesc(e.target.value)}
+              placeholder="توضیح کوتاه برای نتایج گوگل..."
+              className="w-full p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--card-border)]">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 font-black cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editIsPublished}
+                onChange={(e) => setEditIsPublished(e.target.checked)}
+                className="w-4 h-4 accent-emerald-500 cursor-pointer"
+              />
+              <span>{editIsPublished ? "🟢 منتشر شده (قابل مشاهده در سایت)" : "⚪ پیش‌نویس (مخفی)"}</span>
+            </label>
+
+            {isCoreCurrent && (
+              <label className="flex items-center gap-2 font-black cursor-pointer text-sky-400">
+                <input
+                  type="checkbox"
+                  checked={editOverrideDefault}
+                  onChange={(e) => setEditOverrideDefault(e.target.checked)}
+                  className="w-4 h-4 accent-sky-500 cursor-pointer"
+                />
+                <span>
+                  🧩 جایگزینی کامل محتوای پیش‌فرض «{targetLiveUrl}» با طرح این صفحه‌ساز (Override)
+                </span>
+              </label>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={savingMeta || loading}
+            onClick={handleSaveMetaOnly}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer transition disabled:opacity-50"
+          >
+            {savingMeta ? "در حال ذخیره..." : "💾 ذخیره تنظیمات سئو و نمایش"}
+          </button>
         </div>
       </div>
 
@@ -776,6 +1195,7 @@ export default function AdminModularPages() {
         </div>
       )}
 
+      {/* مودال ساخت صفحه جدید همراه با سئو، قالب اولیه و اتصال به منو */}
       {showNewPageModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fadeIn font-sans"
@@ -784,10 +1204,10 @@ export default function AdminModularPages() {
             if (e.target === e.currentTarget) setShowNewPageModal(false);
           }}
         >
-          <div className="max-w-md w-full p-6 sm:p-8 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-5 shadow-2xl text-[var(--text-primary)]">
+          <div className="max-w-lg w-full p-6 sm:p-8 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-5 shadow-2xl text-[var(--text-primary)]">
             <div className="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
               <h3 className="font-black text-sm text-sky-500 flex items-center gap-2">
-                <span>➕</span> ایجاد صفحه سفارشی جدید
+                <span>➕</span> ایجاد صفحه جدید با سئو و انتشار فوری
               </h3>
               <button
                 type="button"
@@ -797,35 +1217,84 @@ export default function AdminModularPages() {
                 ✕
               </button>
             </div>
-            <form onSubmit={handleCreateNewPage} className="space-y-4 text-xs">
+            <form onSubmit={handleCreateNewPage} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+                    عنوان فارسی صفحه *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="مثلاً: فروش سازمانی"
+                    value={newPageTitle}
+                    onChange={(e) => setNewPageTitle(e.target.value)}
+                    className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+                    آدرس صفحه (Slug) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    placeholder="b2b-sales"
+                    value={newPageSlug}
+                    onChange={(e) => setNewPageSlug(e.target.value)}
+                    className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block mb-1.5 font-bold text-[var(--text-secondary)]">
-                  عنوان فارسی صفحه *
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+                  قالب شروع صفحه:
+                </label>
+                <select
+                  value={newPageTemplate}
+                  onChange={(e) => setNewPageTemplate(e.target.value as any)}
+                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none cursor-pointer"
+                >
+                  <option value="landing">🚀 لندینگ‌پیج فروش (هیرو + کاتالوگ محصولات)</option>
+                  <option value="story">🏛️ صفحه معرفی / درباره برند (هیرو + متن غنی)</option>
+                  <option value="blank">📝 صفحه متنی ساده و آزاد</option>
+                </select>
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+                  عنوان سئو (اختیاری):
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="شرایط خدمات"
-                  value={newPageTitle}
-                  onChange={(e) => setNewPageTitle(e.target.value)}
-                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold text-xs outline-none focus:border-sky-500"
+                  value={newPageMetaTitle}
+                  onChange={(e) => setNewPageMetaTitle(e.target.value)}
+                  placeholder="عنوان نمایشی در نتایج جستجوی گوگل"
+                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
                 />
               </div>
               <div>
-                <label className="block mb-1.5 font-bold text-[var(--text-secondary)]">
-                  آدرس انگلیسی / نامک (Slug) *
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">
+                  توضیحات سئو (اختیاری):
                 </label>
                 <input
                   type="text"
-                  required
-                  dir="ltr"
-                  placeholder="terms"
-                  value={newPageSlug}
-                  onChange={(e) => setNewPageSlug(e.target.value)}
-                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold text-xs outline-none focus:border-sky-500"
+                  value={newPageMetaDesc}
+                  onChange={(e) => setNewPageMetaDesc(e.target.value)}
+                  placeholder="توضیح کوتاه برای سئو..."
+                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-sky-500"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
+              <label className="flex items-center gap-2 font-bold cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={newPageAddToMenu}
+                  onChange={(e) => setNewPageAddToMenu(e.target.checked)}
+                  className="w-4 h-4 accent-sky-500 cursor-pointer"
+                />
+                <span>🧭 افزودن خودکار لینک این صفحه به منوی هدر سایت</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--card-border)]">
                 <button
                   type="button"
                   onClick={() => setShowNewPageModal(false)}
@@ -837,7 +1306,7 @@ export default function AdminModularPages() {
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-xs shadow-md transition cursor-pointer"
                 >
-                  ایجاد و باز کردن ←
+                  ایجاد، انتشار و ویرایش ←
                 </button>
               </div>
             </form>

@@ -7,11 +7,23 @@ import { getMasterSiteInfoRow } from "@/lib/siteInfoPersistence";
 import { normalizeSystemSettings } from "@/lib/systemSettings";
 import type { Metadata } from "next";
 
-export const revalidate = 120;
-
+export const dynamic = "force-dynamic";
 
 interface SlugPageProps {
   params: Promise<{ slug: string }>;
+}
+
+const CHROME_BLOCK_TYPES = new Set([
+  "HeaderCapsuleBar",
+  "GlobalFooterBlock",
+  "GlobalHeaderMount",
+  "GlobalFooterMount",
+]);
+
+function extractPuck(rec: any) {
+  if (rec?.puck_data && Array.isArray(rec.puck_data.content)) return rec.puck_data;
+  if (rec?.blocks && Array.isArray(rec.blocks.content)) return rec.blocks;
+  return null;
 }
 
 async function resolveModularPage(cleanSlug: string) {
@@ -20,17 +32,49 @@ async function resolveModularPage(cleanSlug: string) {
       .from("modular_pages")
       .select("*")
       .eq("slug", cleanSlug)
+      .order("updated_at", { ascending: false })
+      .limit(1)
       .maybeSingle(),
     getMasterSiteInfoRow(),
   ]);
 
   const backupMap = siteRow?.homepage_layout_config?.modular_pages_map;
-  const backupPage =
+  const rawBackup =
     backupMap && typeof backupMap === "object" ? backupMap[cleanSlug] : null;
+  const backupPage = rawBackup && !rawBackup._deleted ? rawBackup : null;
 
-  const resolvedPage =
-    dbPage ||
-    (backupPage && !backupPage._deleted ? { slug: cleanSlug, ...backupPage } : null);
+  let resolvedPage: any = null;
+  if (dbPage && backupPage) {
+    const dbTs = new Date(dbPage.updated_at || dbPage.created_at || 0).getTime();
+    const mapTs = new Date(backupPage.updated_at || backupPage.created_at || 0).getTime();
+    const dbPuck = extractPuck(dbPage);
+    const mapPuck = extractPuck(backupPage);
+    const preferMap = mapTs >= dbTs || (!dbPuck && Boolean(mapPuck));
+    resolvedPage = {
+      ...dbPage,
+      ...backupPage,
+      slug: cleanSlug,
+      title: preferMap ? backupPage.title || dbPage.title : dbPage.title || backupPage.title,
+      meta_title: backupPage.meta_title || dbPage.meta_title || "",
+      meta_description: backupPage.meta_description || dbPage.meta_description || "",
+      is_published: preferMap
+        ? backupPage.is_published !== false
+        : dbPage.is_published !== false,
+      puck_data: preferMap ? mapPuck || dbPuck : dbPuck || mapPuck,
+    };
+  } else if (backupPage) {
+    resolvedPage = {
+      slug: cleanSlug,
+      ...backupPage,
+      puck_data: extractPuck(backupPage),
+    };
+  } else if (dbPage) {
+    resolvedPage = {
+      ...dbPage,
+      slug: cleanSlug,
+      puck_data: extractPuck(dbPage),
+    };
+  }
 
   return { pageRecord: resolvedPage, siteRow };
 }
@@ -58,7 +102,7 @@ export async function generateMetadata({
 
   if (!pageRecord || pageRecord.is_published === false) {
     return {
-      title: siteName,
+      title: "صفحه مورد نظر یافت نشد",
       robots: { index: false, follow: false },
     };
   }
@@ -68,7 +112,7 @@ export async function generateMetadata({
     pageRecord.meta_description || sys.meta_description || sys.description;
 
   return {
-    title: `${pageTitle} | ${siteName}`,
+    title: pageTitle,
     description: pageDesc,
     robots: {
       index: allowIndex,
@@ -89,13 +133,13 @@ export default async function DynamicSlugPage({ params }: SlugPageProps) {
 
   const { pageRecord } = await resolveModularPage(cleanSlug);
 
-  if (
-    pageRecord &&
-    pageRecord.is_published !== false &&
-    pageRecord.puck_data &&
-    Array.isArray(pageRecord.puck_data.content) &&
-    pageRecord.puck_data.content.length > 0
-  ) {
+  const blocks = Array.isArray(pageRecord?.puck_data?.content)
+    ? pageRecord.puck_data.content.filter(
+        (b: any) => !CHROME_BLOCK_TYPES.has(String(b?.type || ""))
+      )
+    : [];
+
+  if (pageRecord && pageRecord.is_published !== false && blocks.length > 0) {
     return <ModularPageRenderer initialPage={pageRecord} slug={cleanSlug} />;
   }
 

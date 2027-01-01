@@ -17,12 +17,91 @@ import CookieConsentBanner from "@/components/CookieConsentBanner";
 import { useSiteInfo } from "@/context/SiteInfoContext";
 import { CompareProvider } from "@/context/CompareContext";
 import MaintenancePage from "@/app/maintenance/page";
+import dynamic from "next/dynamic";
+import LivePageSectionsRenderer from "@/components/LivePageSectionsRenderer";
+
+const ModularPageRenderer = dynamic(() => import("@/components/modular/ModularPageRenderer"), {
+  ssr: false,
+});
+
+const EDITABLE_CORE_ROUTE_SLUGS: Record<string, string> = {
+  "/": "home",
+  "/products": "products",
+  "/about": "about",
+  "/contact": "contact",
+  "/privacy": "privacy",
+  "/terms": "terms",
+  "/refund-policy": "refund-policy",
+  "/cookie-policy": "cookie-policy",
+  "/blog": "blog",
+  "/news": "news",
+};
+
+const CHROME_TYPES = new Set([
+  "HeaderCapsuleBar",
+  "GlobalFooterBlock",
+  "GlobalHeaderMount",
+  "GlobalFooterMount",
+]);
+
+function hasRenderableOverride(rec: any): boolean {
+  if (!rec || rec._deleted || rec.is_published === false || rec.override_default !== true) {
+    return false;
+  }
+  const content = rec?.puck_data?.content || rec?.blocks?.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((b: any) => !CHROME_TYPES.has(String(b?.type || "")));
+}
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const isAdminRoute = pathname.startsWith("/admin");
   const { siteInfo } = useSiteInfo();
   const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [liveOverrideState, setLiveOverrideState] = useState(null as any);
+  const cleanPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  const coreRouteSlug = !isAdminRoute ? EDITABLE_CORE_ROUTE_SLUGS[cleanPath] || '' : '';
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const mapFromSiteInfo = siteInfo?.homepage_layout_config?.modular_pages_map;
+  const siteInfoOverridePage =
+    mounted && coreRouteSlug && mapFromSiteInfo && typeof mapFromSiteInfo === 'object'
+      ? mapFromSiteInfo[coreRouteSlug]
+      : null;
+
+  useEffect(() => {
+    if (!mounted || !coreRouteSlug) {
+      setLiveOverrideState(null);
+      return;
+    }
+    let active = true;
+    const loadLiveOverride = () => {
+      fetch('/api/pages?slug=' + encodeURIComponent(coreRouteSlug) + '&t=' + Date.now(), { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (active) setLiveOverrideState({ slug: coreRouteSlug, page: j?.page || null });
+        })
+        .catch(() => {});
+    };
+    loadLiveOverride();
+    window.addEventListener('axon_pages_studio_updated', loadLiveOverride);
+    return () => {
+      active = false;
+      window.removeEventListener('axon_pages_studio_updated', loadLiveOverride);
+    };
+  }, [mounted, coreRouteSlug]);
+
+  const resolvedCoreCandidate =
+    liveOverrideState && liveOverrideState.slug === coreRouteSlug
+      ? liveOverrideState.page
+      : siteInfoOverridePage;
+
+  const activeCoreOverride =
+    mounted && hasRenderableOverride(resolvedCoreCandidate) ? resolvedCoreCandidate : null;
 
   const layoutCfg = siteInfo?.homepage_layout_config || {};
   const sys =
@@ -93,7 +172,15 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
               !isAdminRoute ? "min-h-screen pt-20 sm:pt-24 md:pt-28 pb-4 md:pb-8" : "",
             ].join(" ")}
           >
-            <div id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</div>
+            <div id="main-content" tabIndex={-1} className="flex-1 outline-none">
+              {!isAdminRoute && <LivePageSectionsRenderer position="top" />}
+              {activeCoreOverride && coreRouteSlug ? (
+                <ModularPageRenderer initialPage={activeCoreOverride} slug={coreRouteSlug} />
+              ) : (
+                children
+              )}
+              {!isAdminRoute && <LivePageSectionsRenderer position="bottom" />}
+            </div>
           </main>
           {!isAdminRoute && (
             <>

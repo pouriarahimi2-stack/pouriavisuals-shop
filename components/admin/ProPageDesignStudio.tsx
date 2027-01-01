@@ -102,6 +102,7 @@ const BLOCK_TEMPLATES: Record<
 export default function ProPageDesignStudio() {
   const [sections, setSections] = useState<CustomPageSection[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
+  const [customRoutes, setCustomRoutes] = useState<Array<{ route: string; label: string }>>([]);
   const [selectedRoute, setSelectedRoute] = useState<string>("/");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -112,10 +113,24 @@ export default function ProPageDesignStudio() {
 
   const loadSectionsAndCategories = useCallback(async () => {
     try {
-      const [tbRes, catRes] = await Promise.all([
+      const [tbRes, catRes, pagesRes] = await Promise.all([
         fetchThemeBuilderResponseCached().catch(() => null),
         fetch("/api/categories?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
+        fetch("/api/pages?t=" + Date.now(), { cache: "no-store" }).catch(() => null),
       ]);
+
+      if (pagesRes && pagesRes.ok) {
+        const pJson = await pagesRes.json().catch(() => ({}));
+        const pList = Array.isArray(pJson?.pages) ? pJson.pages : [];
+        const builtIn = new Set(["home","products","about","contact","privacy","terms","refund-policy","cookie-policy","blog","news"]);
+        const extras = pList
+          .filter((p: any) => p?.slug && !builtIn.has(String(p.slug).toLowerCase()))
+          .map((p: any) => ({
+            route: "/" + String(p.slug).replace(/^\/+/, ""),
+            label: "📄 " + String(p.title || p.slug) + " (/" + String(p.slug) + ")",
+          }));
+        setCustomRoutes(extras);
+      }
 
       if (tbRes && tbRes.ok) {
         const json = await tbRes.json();
@@ -302,11 +317,18 @@ export default function ProPageDesignStudio() {
           📍 انتخاب صفحه جهت طراحی یا ویرایش:
         </span>
         {[
-          { route: "/", label: "🏠 صفحه اصلی سایت (/)" },
-          { route: "/products", label: "🛍️ صفحه کاتالوگ محصولات (/products)" },
-          { route: "/about", label: "ℹ️ صفحه درباره ما (/about)" },
-          { route: "/contact", label: "📞 صفحه تماس با ما (/contact)" },
-          { route: "all", label: "🌐 نمایش در تمام صفحات سایت" },
+          { route: "/", label: "🏠 صفحه اصلی (/)" },
+          { route: "/products", label: "🛍️ کاتالوگ محصولات (/products)" },
+          { route: "/about", label: "ℹ️ درباره ما (/about)" },
+          { route: "/contact", label: "📞 تماس با ما (/contact)" },
+          { route: "/privacy", label: "🔒 حریم خصوصی (/privacy)" },
+          { route: "/terms", label: "⚖️ قوانین و مقررات (/terms)" },
+          { route: "/refund-policy", label: "💳 بازگشت کالا (/refund-policy)" },
+          { route: "/cookie-policy", label: "🍪 کوکی‌ها (/cookie-policy)" },
+          { route: "/blog", label: "📚 وبلاگ (/blog)" },
+          { route: "/news", label: "📡 اخبار فناوری (/news)" },
+          ...customRoutes,
+          { route: "all", label: "🌐 همه صفحات سایت" },
         ].map((r) => {
           const countInRoute = sections.filter((s) => s.targetRoute === r.route).length;
           return (

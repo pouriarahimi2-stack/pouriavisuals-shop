@@ -81,6 +81,14 @@ function withSecurityHeaders(res: NextResponse, pathname: string): NextResponse 
     "camera=(), microphone=(), geolocation=(), interest-cohort=()"
   );
   res.headers.set("X-DNS-Prefetch-Control", "off");
+  res.headers.set(
+    "Strict-Transport-Security",
+    "max-age=31536000; includeSubDomains"
+  );
+  res.headers.set(
+    "Content-Security-Policy",
+    "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+  );
 
   if (PRIVATE_NOINDEX_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
     res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");

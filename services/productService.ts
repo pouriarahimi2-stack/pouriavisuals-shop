@@ -53,10 +53,21 @@ export const FLAGSHIP_7_PRODUCTS: Product[] = [];
 export const productService = {
   async getAll(): Promise<Product[]> {
     try {
-      const { data, error } = await supabase
-        .from("products")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data, error } = await (typeof window === "undefined"
+  ? Promise.resolve({ data: [] as any[], error: null as any })
+  : fetch("/api/products", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((j) => ({
+        data: Array.isArray(j?.products)
+          ? j.products
+          : Array.isArray(j?.data)
+          ? j.data
+          : Array.isArray(j)
+          ? j
+          : [],
+        error: null as any,
+      }))
+      .catch((error: any) => ({ data: [] as any[], error })));
 
       if (!error && data) {
         return data.map((p: any) => ({

@@ -9,7 +9,9 @@ import { logAuditEvent, getClientIp } from "@/lib/auditLogger";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return auth.res;
   try {
     const row = await getMasterSiteInfoRow();
     const layoutCfg =
@@ -40,7 +42,7 @@ export async function GET() {
       },
       {
         headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+          "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
         },
       }
     );

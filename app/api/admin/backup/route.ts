@@ -38,6 +38,28 @@ const SNAPSHOT_TABLES = [
   "product_reviews",
 ];
 
+const SECRET_BACKUP_KEY_RX =
+  /^(password_hash|pin_hash|botTokenEnc|bot_token|revoked_admin_sids)$/i;
+
+function redactBackupSecretsDeep(value: any): any {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactBackupSecretsDeep(item));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SECRET_BACKUP_KEY_RX.test(k)) continue;
+      out[k] = redactBackupSecretsDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeBackupSiteInfoRows(rows: any[]): any[] {
+  if (!Array.isArray(rows)) return [];
+  return redactBackupSecretsDeep(rows);
+}
 function compactOversizedStrings(value: any, maxLen = 60000): any {
   if (typeof value === "string") {
     return value.length > maxLen ? value.slice(0, maxLen) + "...[TRUNCATED]" : value;
@@ -98,11 +120,20 @@ export async function buildFullSiteSnapshot(countsOnly = false) {
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await verifyAdminSession(req);
+    const session: any = await verifyAdminSession(req);
     if (!session) {
       return NextResponse.json(
         { success: false, message: "دسترسی غیرمجاز." },
         { status: 401 }
+      );
+    }
+    if (session.role && session.role !== "superadmin") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "⛔ مشاهده و دانلود پشتیبان دیتابیس منحصراً در اختیار مدیر ارشد است.",
+        },
+        { status: 403 }
       );
     }
 
@@ -118,7 +149,8 @@ export async function GET(req: NextRequest) {
         .from(singleTable)
         .select("*")
         .limit(5000);
-      const rows = Array.isArray(data) ? data : [];
+      const rawRows = Array.isArray(data) ? data : [];
+      const rows = redactBackupSecretsDeep(rawRows);
       return NextResponse.json(
         {
           success: true,
@@ -126,7 +158,7 @@ export async function GET(req: NextRequest) {
           count: rows.length,
           rows,
         },
-        { headers: { "Cache-Control": "no-store, max-age=0" } }
+        { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
       );
     }
 
@@ -183,11 +215,15 @@ export async function GET(req: NextRequest) {
 
     let safeBackupPayload: any = undefined;
     if (!summaryOnly) {
-      const rawJson = JSON.stringify(snapshot);
+      const redactedSnapshot = {
+        ...snapshot,
+        tables: redactBackupSecretsDeep(snapshot.tables || {}),
+      };
+      const rawJson = JSON.stringify(redactedSnapshot);
       safeBackupPayload =
         rawJson.length > 3_500_000
-          ? { ...compactOversizedStrings(snapshot, 40000), backupNumber: latestBackupNumber }
-          : { ...snapshot, backupNumber: latestBackupNumber };
+          ? { ...compactOversizedStrings(redactedSnapshot, 40000), backupNumber: latestBackupNumber }
+          : { ...redactedSnapshot, backupNumber: latestBackupNumber };
     }
 
     return NextResponse.json(
@@ -202,7 +238,7 @@ export async function GET(req: NextRequest) {
         totalRecords: snapshot.totalRecords,
         ...(summaryOnly ? {} : { backup: safeBackupPayload }),
       },
-      { headers: { "Cache-Control": "no-store, max-age=0" } }
+      { headers: { "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0" } }
     );
   } catch (err: any) {
     return NextResponse.json(

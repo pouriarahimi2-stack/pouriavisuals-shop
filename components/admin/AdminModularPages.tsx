@@ -237,6 +237,10 @@ export default function AdminModularPages() {
   const [addingMenu, setAddingMenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [viewportMode, setViewportMode] = useState<"desktop" | "mobile" | "tablet">("desktop");
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showDuplicateModal, setShowDuplicateModal] = useState<boolean>(false);
+  const [dupTitle, setDupTitle] = useState<string>("");
+  const [dupSlug, setDupSlug] = useState<string>("");
 
   // تنظیمات سئو، انتشار و جایگزینی صفحه فعال
   const [editPageTitle, setEditPageTitle] = useState<string>("صفحه اصلی فروشگاه");
@@ -452,7 +456,13 @@ export default function AdminModularPages() {
 
     const mergedData: Data = {
       content: [currentGlobalHeader, ...bodyBlocks, currentGlobalFooter],
-      root: { props: { title: resolvedTitle } },
+      root: {
+        props: {
+          ...(targetData?.root?.props || {}),
+          title: resolvedTitle,
+        },
+      },
+      zones: (targetData as any)?.zones || {},
     };
 
     setPageData(mergedData);
@@ -542,7 +552,13 @@ export default function AdminModularPages() {
     const sanitizedData: Data = {
       ...dataToSave,
       content: cleanContent,
-      root: { props: { title: editPageTitle || currentSlug } },
+      root: {
+        props: {
+          ...(dataToSave.root?.props || {}),
+          title: editPageTitle || currentSlug,
+        },
+      },
+      zones: (dataToSave as any)?.zones || {},
     };
 
     const newHeaderBlock =
@@ -671,6 +687,80 @@ export default function AdminModularPages() {
         await loadPage(currentSlug);
       }
     } catch {}
+  };
+
+  const handleClearCanvasToBlank = async () => {
+    if (
+      !(await adminConfirm(
+        "آیا مایلید تمام بلوک‌های فعلی این صفحه پاک شوند تا کاملاً از صفر طراحی کنید؟ (تا زمان زدن دکمه Publish در دیتابیس ذخیره نمی‌شود)"
+      ))
+    ) {
+      return;
+    }
+    soundEngine.playClick();
+    const { header: currentGlobalHeader, footer: currentGlobalFooter } =
+      await getGlobalHeaderFooter();
+    const blankData: Data = {
+      content: [currentGlobalHeader, currentGlobalFooter],
+      root: {
+        props: {
+          ...(pageData?.root?.props || {}),
+          title: editPageTitle || currentSlug,
+        },
+      },
+      zones: {},
+    };
+    setPageData(blankData);
+    setRenderKey(currentSlug + "_blank_" + Date.now());
+    showNotice("🧹 بوم صفحه خالی شد؛ حالا هر بلوک یا چیدمان دلخواه را از ستون چپ بکشید و در پایان Publish بزنید.");
+  };
+
+  const handleDuplicateCurrentPage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = dupTitle.trim();
+    const cleanSlug = sanitizeClientSlug(dupSlug || title);
+    if (!title || !cleanSlug || !pageData) {
+      showNotice("لطفاً عنوان و نامک معتبر وارد کنید.");
+      return;
+    }
+    soundEngine.playClick();
+    try {
+      const clonedData: Data = {
+        ...JSON.parse(JSON.stringify(pageData)),
+        root: {
+          props: {
+            ...(pageData.root?.props || {}),
+            title,
+          },
+        },
+      };
+      const res = await fetch("/api/pages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: cleanSlug,
+          title,
+          meta_title: title,
+          meta_description: editMetaDesc.trim(),
+          puck_data: clonedData,
+          is_published: true,
+          override_default: CORE_SLUGS_SET.has(cleanSlug),
+        }),
+      });
+      if (res.ok) {
+        setShowDuplicateModal(false);
+        setDupTitle("");
+        setDupSlug("");
+        soundEngine.playSuccess();
+        await fetchPagesAndProducts();
+        await loadPage(cleanSlug, title);
+        showNotice("📋 صفحه با موفقیت در آدرس «/" + cleanSlug + "» کپی و باز شد.");
+      } else {
+        showNotice("خطا در کپی کردن صفحه.");
+      }
+    } catch {
+      showNotice("خطا در ارتباط با سرور.");
+    }
   };
 
   const handleDeleteCurrentPage = async () => {
@@ -871,7 +961,7 @@ export default function AdminModularPages() {
 
   return (
     <div
-      className="w-full flex flex-col font-sans select-text min-h-screen space-y-4 text-[var(--text-primary)]"
+      className={isFullscreen ? "fixed inset-0 z-50 overflow-y-auto bg-[var(--bg-primary)] p-3 sm:p-4 flex flex-col font-sans select-text space-y-3 text-[var(--text-primary)]" : "w-full flex flex-col font-sans select-text min-h-screen space-y-4 text-[var(--text-primary)]"}
       dir="rtl"
     >
       {/* نوار ابزار اصلی مدیریت صفحات */}
@@ -926,6 +1016,29 @@ export default function AdminModularPages() {
             className="px-3.5 py-2.5 rounded-xl bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500 hover:text-white text-xs font-black cursor-pointer transition disabled:opacity-50"
           >
             {addingMenu ? "..." : "🧭 افزودن به منوی هدر"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setDupTitle((editPageTitle || currentSlug) + " (کپی)");
+              setDupSlug(currentSlug + "-copy");
+              setShowDuplicateModal(true);
+            }}
+            className="px-3 py-2.5 rounded-xl bg-teal-500/15 text-teal-400 border border-teal-500/30 hover:bg-teal-500 hover:text-white text-xs font-black cursor-pointer transition"
+            title="کپی گرفتن از کل طراحی این صفحه در یک آدرس جدید"
+          >
+            📋 کپی صفحه
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearCanvasToBlank}
+            className="px-3 py-2.5 rounded-xl bg-slate-500/15 text-slate-300 border border-slate-500/30 hover:bg-slate-600 hover:text-white text-xs font-black cursor-pointer transition"
+            title="پاک کردن بلوک‌ها برای شروع طراحی کاملاً از صفر"
+          >
+            🧹 بوم خالی
           </button>
 
           {isCoreCurrent && editOverrideDefault && (
@@ -990,6 +1103,16 @@ export default function AdminModularPages() {
               📟 تبلت
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setIsFullscreen((v) => !v);
+            }}
+            className={"px-3.5 py-2.5 rounded-xl border text-xs font-black cursor-pointer transition " + (isFullscreen ? "bg-amber-500 text-slate-950 border-amber-400" : "bg-[var(--input-bg)] border-[var(--card-border)] hover:border-sky-500")}
+          >
+            {isFullscreen ? "↙️ خروج از تمام‌صفحه" : "⛶ حالت تمام‌صفحه"}
+          </button>
           <Link
             href={targetLiveUrl}
             target="_blank"
@@ -1307,6 +1430,67 @@ export default function AdminModularPages() {
                   className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-xs shadow-md transition cursor-pointer"
                 >
                   ایجاد، انتشار و ویرایش ←
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showDuplicateModal && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md font-sans"
+          dir="rtl"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDuplicateModal(false);
+          }}
+        >
+          <div className="max-w-md w-full p-6 rounded-3xl bg-[var(--modal-bg)] border border-[var(--card-border)] space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between border-b border-[var(--card-border)] pb-3">
+              <h3 className="font-black text-sm text-teal-400">📋 کپی گرفتن از کل طراحی صفحه</h3>
+              <button
+                type="button"
+                onClick={() => setShowDuplicateModal(false)}
+                className="w-7 h-7 rounded-full bg-[var(--input-bg)] font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleDuplicateCurrentPage} className="space-y-3.5">
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">عنوان صفحه جدید *</label>
+                <input
+                  type="text"
+                  required
+                  value={dupTitle}
+                  onChange={(e) => setDupTitle(e.target.value)}
+                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-bold outline-none focus:border-teal-500"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 font-bold text-[var(--text-secondary)]">آدرس صفحه جدید (Slug) *</label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  value={dupSlug}
+                  onChange={(e) => setDupSlug(e.target.value)}
+                  className="w-full p-3 rounded-2xl bg-[var(--input-bg)] border border-[var(--card-border)] font-mono font-bold outline-none focus:border-teal-500"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
+                <button
+                  type="button"
+                  onClick={() => setShowDuplicateModal(false)}
+                  className="px-4 py-2 rounded-xl bg-[var(--input-bg)] font-bold cursor-pointer"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black cursor-pointer"
+                >
+                  کپی و باز کردن ←
                 </button>
               </div>
             </form>

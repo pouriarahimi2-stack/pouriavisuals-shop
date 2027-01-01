@@ -79,6 +79,7 @@ export default function StorefrontLayoutStudio({
 }) {
   const { refresh: refreshGlobalSiteInfo } = useSiteInfo();
   const [activeTab, setActiveTab] = useState<StudioTabType>(defaultTab);
+  const [builderSubTab, setBuilderSubTab] = useState<"visual" | "overlay">("visual");
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "tablet" | "mobile">("desktop");
   const [offerDeviceTab, setOfferDeviceTab] = useState<"mobile" | "tablet" | "desktop">("mobile");
   const [loading, setLoading] = useState(true);
@@ -595,9 +596,24 @@ export default function StorefrontLayoutStudio({
       {activeTab === "menus" && <AdminMenu />}
 
       {activeTab === "page_builder" && (
-        <div className="space-y-8">
-          <ProPageDesignStudio />
-          <AdminModularPages />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[var(--modal-bg)] border border-[var(--card-border)] text-xs font-black">
+            <button
+              type="button"
+              onClick={() => { soundEngine.playClick(); setBuilderSubTab("visual"); }}
+              className={"px-4 py-2.5 rounded-xl transition cursor-pointer " + (builderSubTab === "visual" ? "bg-[var(--accent-blue)] text-white shadow-md" : "bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]")}
+            >
+              ⚡ ۱. صفحه‌ساز آزاد و تمام‌صفحه (طراحی از صفر تا ۱۰۰ + چیدمان تودرتو)
+            </button>
+            <button
+              type="button"
+              onClick={() => { soundEngine.playClick(); setBuilderSubTab("overlay"); }}
+              className={"px-4 py-2.5 rounded-xl transition cursor-pointer " + (builderSubTab === "overlay" ? "bg-[var(--accent-blue)] text-white shadow-md" : "bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]")}
+            >
+              🧩 ۲. بلوک‌های الحاقی بالا و پایین صفحات فعلی (بدون جایگزینی صفحه)
+            </button>
+          </div>
+          {builderSubTab === "visual" ? <AdminModularPages /> : <ProPageDesignStudio />}
         </div>
       )}
 
